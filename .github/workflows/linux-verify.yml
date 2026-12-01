@@ -351,6 +351,7 @@ jobs:
           DISPLAY: ":99"
           THE_LONG_VIEW_DESKTOP_DATA_DIR: ${{ runner.temp }}/e2e
           THE_LONG_VIEW_TEST_PROMO: ${{ secrets.TLV_E2E_CODE_LIN }}
+          THE_LONG_VIEW_TRIAL_NOTICE: ENDS_TODAY
           THE_LONG_VIEW_TEST_EMAIL: hello@littlebirdtrading.com
           TLV_CHECKOUT_AUTOCLICK: "1"
           TLV_CHECKOUT_EMAIL: hello@littlebirdtrading.com
@@ -371,8 +372,10 @@ jobs:
           for i in $(seq 1 90); do win=$(xdotool search --onlyvisible --name "The Long View" 2>/dev/null | head -1); [ -n "$win" ] && break; sleep 1; done
           sleep 10
           import -window root artifacts/e2e-0-offer.png
-          xdotool mousemove --sync 910 445; sleep 1; xdotool click 1; sleep 6
-          xdotool mousemove --sync 910 558; sleep 1; xdotool click 1
+          # The day-3 pop-up's main button (its place read off the Windows photograph, less this desktop's thinner title bar).
+          xdotool mousemove --sync 905 577; sleep 1; xdotool click 1
+          sleep 3
+          import -window root artifacts/e2e-0b-after-tap.png
           sleep 45
           import -window root artifacts/e2e-1-checkout-in-app.png
           for i in $(seq 1 24); do sleep 5; if [ -z "$(xdotool search --onlyvisible --name '^Checkout$' 2>/dev/null)" ]; then break; fi; done
