@@ -392,6 +392,42 @@ jobs:
           import -window root artifacts/e2e-z-plan.png
           pkill -f "bin/The Long Vie[w]" || true
 
+      # The browser path: the page never counts as loaded (test switch), Reload Check Out is pressed by the test switch, and the
+      # browser opens. It must be the window in front, and the app keeps showing its waiting text.
+      - name: "Forced browser: checkout opens in front of the app"
+        continue-on-error: true
+        env:
+          DISPLAY: ":99"
+          THE_LONG_VIEW_DESKTOP_DATA_DIR: ${{ runner.temp }}/forced
+          THE_LONG_VIEW_TRIAL_NOTICE: ENDS_TODAY
+          THE_LONG_VIEW_TEST_AUTOBUY: "1"
+          THE_LONG_VIEW_TEST_FORCE_BROWSER: "1"
+        run: |
+          mkdir -p "$THE_LONG_VIEW_DESKTOP_DATA_DIR" artifacts
+          which firefox google-chrome chromium 2>/dev/null || true
+          xdg-settings set default-web-browser firefox.desktop 2>/dev/null || true
+          pkill -f "bin/The Long Vie[w]" || true
+          sleep 2
+          python3 - <<'PY'
+          import json, os, datetime
+          d = os.environ["THE_LONG_VIEW_DESKTOP_DATA_DIR"]
+          today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
+          for i in range(24):
+              day = start + datetime.timedelta(days=i)
+              ledger[day.isoformat()] = {"cigarettesSmoked": 4.0, "isLogged": True, "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
+          json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0}, "trackingStartDay": start.isoformat(), "ledger": ledger}, open(os.path.join(d, "state.json"), "w"))
+          PY
+          app=$(find android/desktop/build/compose/binaries/main/app -path "*/bin/*" -type f -perm -u+x | head -1)
+          "$app" > artifacts/forced.log 2>&1 &
+          for i in $(seq 1 90); do xdotool search --onlyvisible --name "The Long View" >/dev/null 2>&1 && break; sleep 1; done
+          sleep 40
+          import -window root artifacts/forced-browser-1-app.png
+          active=$(xdotool getactivewindow getwindowname 2>/dev/null || echo none)
+          echo "window in front: $active" | tee artifacts/forced-browser-front.txt
+          import -window root artifacts/forced-browser-2-front.png
+          echo "$active" | grep -qiE "firefox|chrome|chromium|mozilla" || { echo "::error::the browser did not open in front (front: $active)"; exit 1; }
+          pkill firefox || true
+
       - name: Upload the photographs on their own (small, quick to read)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
