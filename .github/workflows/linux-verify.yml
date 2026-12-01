@@ -381,10 +381,11 @@ jobs:
           ( sleep 38; xdotool mousemove --sync 720 755; xdotool click 1; sleep 25; xdotool mousemove --sync 720 755; xdotool click 1 ) &
           for n in $(seq -w 1 30); do sleep 12; import -window root artifacts/e2e-$n.png; done
           win=$(xdotool search --onlyvisible --name "The Long View" 2>/dev/null | head -1)
-          for pair in "Money:154" "Settings:206"; do
+          # The sidebar, read off the photographs: Today 142, Progress 194, Money Saved 246, Cravings 298 and Settings 702 (relative to the window).
+          for pair in "progress:194" "money:246" "settings:702"; do
             name=${pair%%:*}; y=${pair##*:}
-            xdotool mousemove --window "$win" 100 "$y" click 1; sleep 4
-            import -window root "artifacts/e2e-z-$(echo $name | tr A-Z a-z).png"
+            xdotool mousemove --window "$win" 100 "$y" click 1; sleep 5
+            import -window root "artifacts/e2e-z-$name.png"
           done
           pkill -f "bin/The Long Vie[w]" || true
 
