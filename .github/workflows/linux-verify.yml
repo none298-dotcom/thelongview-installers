@@ -372,8 +372,10 @@ jobs:
           for i in $(seq 1 90); do win=$(xdotool search --onlyvisible --name "The Long View" 2>/dev/null | head -1); [ -n "$win" ] && break; sleep 1; done
           sleep 10
           import -window root artifacts/e2e-0-offer.png
-          # The day-3 pop-up's main button (its place read off the Windows photograph, less this desktop's thinner title bar).
-          xdotool mousemove --sync 905 577; sleep 1; xdotool click 1
+          # Clicks are placed from the window the app opened last (the pop-up, then the thank-you page): this desktop's window manager
+          # puts each new window where it likes, so a fixed screen position would miss.
+          click_rel() { w=$(xdotool search --onlyvisible --class "The Long View" 2>/dev/null | tail -1); eval "$(xdotool getwindowgeometry --shell $w)"; echo "window $w at $X,$Y ${WIDTH}x${HEIGHT}"; xdotool mousemove --sync $((X+$1)) $((Y+$2)); sleep 1; xdotool click 1; }
+          click_rel 860 511
           sleep 3
           import -window root artifacts/e2e-0b-after-tap.png
           sleep 45
@@ -381,9 +383,9 @@ jobs:
           for i in $(seq 1 24); do sleep 5; if [ -z "$(xdotool search --onlyvisible --name '^Checkout$' 2>/dev/null)" ]; then break; fi; done
           sleep 20
           import -window root artifacts/e2e-2-thank-you.png
-          xdotool mousemove --sync 812 106; sleep 1; xdotool click 1; sleep 4
+          click_rel 763 36; sleep 4
           import -window root artifacts/e2e-3-after-close.png
-          xdotool mousemove --sync 594 563; sleep 1; xdotool click 1; sleep 6
+          click_rel 545 493; sleep 6
           import -window root artifacts/e2e-4-back-in-the-app.png
           win=$(xdotool search --onlyvisible --name "The Long View" 2>/dev/null | head -1)
           for pair in "Money:154" "Settings:206"; do
