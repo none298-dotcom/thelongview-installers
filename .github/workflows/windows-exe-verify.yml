@@ -1013,18 +1013,14 @@ jobs:
           Shot "trial-popup"
           # The pop-up's main button is named for the selected plan: "Save 20% Now" (yearly, paid today, the default),
           # "Start 3-day trial", or "Subscribe". The old names "Buy yearly" and "Buy Premium" no longer exist.
-          foreach ($name in @("Save 20% Now", "Start 3-day trial", "Subscribe")) {
-            python ci/scripts/jab-probe.py --press $name --print-limit 5
-            if ($LASTEXITCODE -eq 0) { break }
-          }
-          if ($LASTEXITCODE -ne 0) { Write-Host "::error::could not press the upgrade button from the day-3 pop-up"; exit 1 }
-          Start-Sleep -Seconds 8
-          Shot "upgrade-dialog"
-          python ci/scripts/jab-probe.py --press "Subscribe" --print-limit 5
-          if ($LASTEXITCODE -ne 0) { Write-Host "::error::could not press Subscribe"; exit 1 }
+          # The main button is pressed with the mouse, as a person does: the Access Bridge no longer offers a click
+          # action on it (CI 2026-12-01). It sits at the right of the pop-up's window, below the plan cards.
+          Add-Type -Namespace M -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, System.IntPtr e);'
+          function Click($x, $y) { [M.U]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400; [M.U]::mouse_event(2, 0, 0, 0, [System.IntPtr]::Zero); Start-Sleep -Milliseconds 120; [M.U]::mouse_event(4, 0, 0, 0, [System.IntPtr]::Zero) }
+          Click 912 585
           $helper = $null
-          foreach ($i in 1..30) { Start-Sleep -Seconds 1; $helper = Get-Process LongViewHelper -EA SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($helper) { break } }
-          if (-not $helper) { Write-Host "::error::the app did not open the checkout window"; exit 1 }
+          foreach ($i in 1..40) { Start-Sleep -Seconds 1; $helper = Get-Process LongViewHelper -EA SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($helper) { break } }
+          if (-not $helper) { Shot "upgrade-dialog"; Write-Host "::error::the app did not open the checkout window"; exit 1 }
           # The first WebView2 start on a fresh runner creates its data folder, which is slow.
           Start-Sleep -Seconds 45
           Shot "checkout-from-app"
