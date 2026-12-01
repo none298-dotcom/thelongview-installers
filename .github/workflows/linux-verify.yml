@@ -327,6 +327,22 @@ jobs:
             echo "agent $n: $(grep -c 'Load failed' artifacts/helper-console-$n.log) load failures"
           done
 
+      # Every checkout panel on its own, on this real Linux desktop (the app's own debug switch, unset in real runs).
+      - name: Photograph each checkout panel
+        env:
+          DISPLAY: ":99"
+          THE_LONG_VIEW_DESKTOP_DATA_DIR: ${{ runner.temp }}/seeded
+        run: |
+          mkdir -p artifacts
+          app=$(find android/desktop/build/compose/binaries/main/app -path "*/bin/*" -type f -perm -u+x | head -1)
+          for p in loading reload reloading browser thankyou askreview askemail askboth askemailattach askbothattach askattachonly; do
+            THE_LONG_VIEW_CHECKOUT_PANEL=$p "$app" > artifacts/panel-$p.log 2>&1 &
+            sleep 25
+            import -window root artifacts/linux-panel-$p.png
+            pkill -f "bin/The Long Vie[w]" || true
+            sleep 3
+          done
+
       - name: Upload the photographs on their own (small, quick to read)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
