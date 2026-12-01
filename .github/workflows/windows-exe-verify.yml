@@ -1036,6 +1036,48 @@ jobs:
           Start-Sleep -Seconds 2
           if (-not $front) { Write-Host "::error::the checkout window opened behind $owner"; exit 1 }
 
+      # The browser path: the page never counts as loaded (test switch), so Reload Check Out shows, and after it is pressed and a few
+      # seconds more the browser opens. It must be in front of the app, and the app keeps showing its waiting text.
+      - name: "Forced browser: checkout opens in front of the app"
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);'
+          Add-Type -Namespace M -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, System.IntPtr e);'
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+            $bmp.Save("artifacts/$name.png")
+          }
+          function Click($x, $y) { [M.U]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400; [M.U]::mouse_event(2, 0, 0, 0, [System.IntPtr]::Zero); Start-Sleep -Milliseconds 120; [M.U]::mouse_event(4, 0, 0, 0, [System.IntPtr]::Zero) }
+          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
+          Get-Process LongViewHelper -EA SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          $env:THE_LONG_VIEW_TRIAL_NOTICE = "ENDS_TODAY"
+          $env:THE_LONG_VIEW_TEST_FORCE_BROWSER = "1"
+          Start-Process -FilePath "${{ steps.launch.outputs.exe }}" | Out-Null
+          Remove-Item Env:THE_LONG_VIEW_TRIAL_NOTICE
+          Remove-Item Env:THE_LONG_VIEW_TEST_FORCE_BROWSER
+          Start-Sleep -Seconds ${{ inputs.wait_seconds }}
+          python ci/scripts/jab-probe.py --press "Skip" --no-require-button --print-limit 1 | Out-Null; $global:LASTEXITCODE = 0; Start-Sleep -Seconds 6
+          Click 912 585
+          Start-Sleep -Seconds 8
+          Shot "forced-browser-1-reload-offered"
+          python ci/scripts/jab-probe.py --press "Reload Check Out" --print-limit 3
+          $global:LASTEXITCODE = 0
+          Start-Sleep -Seconds 12
+          Shot "forced-browser-2-browser-open"
+          $fg = [W.U]::GetForegroundWindow(); $fgPid = 0; [W.U]::GetWindowThreadProcessId($fg, [ref]$fgPid) | Out-Null
+          $owner = (Get-Process -Id $fgPid -EA SilentlyContinue).ProcessName
+          Write-Host "foreground window belongs to: $owner"
+          Set-Content -Path artifacts/forced-browser-foreground.txt -Value $owner
+          if ($owner -notmatch "msedge|chrome|firefox|iexplore|brave") { Write-Host "::error::the browser did not open in front (foreground: $owner)"; exit 1 }
+          Get-Process msedge, chrome, firefox -EA SilentlyContinue | Stop-Process -Force
+
       # Every checkout panel on its own, on this real Windows desktop (the app's own debug switch, unset in real runs).
       - name: "Checkout panels: photographed"
         if: always()
