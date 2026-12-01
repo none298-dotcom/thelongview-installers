@@ -1131,6 +1131,8 @@ jobs:
           Shot "e2e-z-money"
           Click 147 772; Start-Sleep -Seconds 4
           Shot "e2e-z-settings"
+          Click 360 588; Start-Sleep -Seconds 4
+          Shot "e2e-z-plan"
           Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
 
       - name: "Tray popup: photographed"

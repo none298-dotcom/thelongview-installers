@@ -387,6 +387,9 @@ jobs:
             xdotool mousemove --window "$win" 100 "$y" click 1; sleep 5
             import -window root "artifacts/e2e-z-$name.png"
           done
+          # The Plan row of Settings (read off the photograph), which says what this copy of the app has.
+          xdotool mousemove --window "$win" 306 510 click 1; sleep 4
+          import -window root artifacts/e2e-z-plan.png
           pkill -f "bin/The Long Vie[w]" || true
 
       - name: Upload the photographs on their own (small, quick to read)
