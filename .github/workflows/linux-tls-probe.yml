@@ -1,0 +1,24 @@
+name: Linux TLS probe
+
+# Diagnostic only: why a Linux TLS stack (GnuTLS, the one WebKitGTK uses) rejects api.stripe.com.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  tls:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: GnuTLS and OpenSSL against api.stripe.com
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gnutls-bin ca-certificates
+          for h in api.stripe.com js.stripe.com merchant-ui-api.stripe.com checkout.stripe.com; do
+            echo "===== gnutls-cli $h"
+            echo | gnutls-cli --verbose --print-cert "$h" 2>&1 | grep -iE "verify|status|issuer|subject|Certificate\[|trusted|invalid|not |sorted|signer|expired|error" | head -30
+          done
+          echo "===== trust store roots"
+          ls /etc/ssl/certs | grep -i "digicert" | head -20
+          echo "===== openssl"
+          echo | openssl s_client -connect api.stripe.com:443 -servername api.stripe.com 2>&1 | grep -iE "Verify|depth|verif" | head
+          dpkg -l ca-certificates gnutls-bin libgnutls30t64 glib-networking 2>/dev/null | tail -5
