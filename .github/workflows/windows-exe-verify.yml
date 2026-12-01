@@ -1084,6 +1084,8 @@ jobs:
         shell: pwsh
         env:
           THE_LONG_VIEW_TEST_PROMO: ${{ secrets.TLV_E2E_CODE_WIN }}
+          THE_LONG_VIEW_TEST_AUTOBUY: "1"
+          THE_LONG_VIEW_TEST_AUTOFLOW: "1"
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           Add-Type -Namespace M2 -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, System.IntPtr e);'
@@ -1120,20 +1122,13 @@ jobs:
           Remove-Item Env:THE_LONG_VIEW_TRIAL_NOTICE
           Start-Sleep -Seconds ${{ inputs.wait_seconds }}
           python ci/scripts/jab-probe.py --press "Skip" --no-require-button --print-limit 1 | Out-Null; $global:LASTEXITCODE = 0; Start-Sleep -Seconds 6
-          Shot "e2e-0-offer"
-          Click 912 585
-          Start-Sleep -Seconds 50
-          Shot "e2e-1-checkout-in-app"
-          Start-Sleep -Seconds 45
-          Shot "e2e-2-thank-you"
-          Click 816 114; Start-Sleep -Seconds 4
-          Shot "e2e-3-after-close"
-          Click 598 571; Start-Sleep -Seconds 6
-          Shot "e2e-4-back-in-the-app"
+          # The app presses buy itself, holds the thank-you page, then Close and Maybe Later (test switches in the app). One photograph every
+          # 12 seconds for about six minutes, so each moment is on record; then the sidebar's Money Saved and Settings.
+          foreach ($n in 1..30) { Start-Sleep -Seconds 12; Shot ("e2e-{0:d2}" -f $n) }
           Click 166 325; Start-Sleep -Seconds 4
-          Shot "e2e-5-money"
+          Shot "e2e-z-money"
           Click 147 772; Start-Sleep -Seconds 4
-          Shot "e2e-6-settings"
+          Shot "e2e-z-settings"
           Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
 
       - name: "Tray popup: photographed"
