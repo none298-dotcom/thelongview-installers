@@ -164,22 +164,30 @@ jobs:
             import -window $w artifacts/window-$w.png || true
           done
           cat "android/desktop/build/compose/binaries/main/app/The Long View/lib/app/The Long View.cfg" || true
-          xdotool mousemove --sync 593 562
-          sleep 1
-          xdotool click 1
-          sleep 3
-          import -window root artifacts/linux-after-click.png
-          # Checkout opens in the browser and the app waits on a "Finish checkout in your browser"
-          # screen. Photographed with the browser in front, then with the app raised.
-          sleep 20
-          import -window root artifacts/linux-checkout-browser.png
-          xdotool windowactivate --sync "$win" || true
-          sleep 3
-          import -window root artifacts/linux-checkout-waiting.png
-          # Escape is the waiting screen's Cancel, which returns to the upgrade dialog.
-          xdotool key Escape
-          sleep 3
-          import -window root artifacts/linux-after-checkout.png
+          # The offer's button (the full screen offer puts it right of centre). A first tap can move to the next
+          # offer page, so tap until the helper's "Checkout" window is up, photographing each step.
+          co=""
+          for i in 1 2 3 4; do
+            xdotool mousemove --sync 910 445
+            sleep 1
+            xdotool click 1
+            sleep 6
+            import -window root artifacts/linux-after-click-$i.png
+            co=$(xdotool search --onlyvisible --name "^Checkout$" | head -1)
+            [ -n "$co" ] && break
+          done
+          if [ -n "$co" ]; then
+            echo "checkout window: $co"
+            sleep 25
+            import -window root artifacts/linux-checkout-in-app.png
+            wmctrl -c Checkout || true
+            sleep 4
+            import -window root artifacts/linux-after-checkout.png
+          else
+            echo "::warning::no in-app checkout window appeared"
+            sleep 20
+            import -window root artifacts/linux-checkout-browser.png
+          fi
           pkill -f "google-chrom[e]" || true
           xdotool windowmove "$win" 0 0 windowsize "$win" 1200 820
           sleep 3
@@ -293,6 +301,9 @@ jobs:
           echo "helper in the app image: $bundled"; ls -l "$bundled"
           # Packaging drops the execute bit, so test an executable copy.
           h="${{ runner.temp }}/the-long-view-checkout"; cp "$bundled" "$h"; chmod +x "$h"
+          # As the app starts it: WebKitGTK's network process loads the Stripe trust module from the resources folder.
+          export GIO_EXTRA_MODULES="$(dirname "$bundled")" TLV_EXTRA_ROOT="$(dirname "$bundled")/digicert-high-assurance-ev-root.pem"
+          ls "$GIO_EXTRA_MODULES" | head
           set +e
           "$h" checkout "https://example.com/" T; echo "a foreign URL exits $? (want 2)"
           "$h" checkout "https://thelongviewapp.com/billing-success" T; code=$?
