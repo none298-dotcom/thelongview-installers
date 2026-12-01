@@ -13,10 +13,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq gnutls-bin ca-certificates
-          for h in api.stripe.com js.stripe.com merchant-ui-api.stripe.com checkout.stripe.com; do
-            echo "===== gnutls-cli $h"
-            echo | gnutls-cli --verbose --print-cert "$h" 2>&1 | grep -iE "verify|status|issuer|subject|Certificate\[|trusted|invalid|not |sorted|signer|expired|error" | head -30
-          done
+          echo "===== gnutls-cli api.stripe.com, full"
+          echo | gnutls-cli --print-cert api.stripe.com 2>&1 | grep -v "^[A-Za-z0-9+/=]\{40,\}$" | grep -v "^-----" | head -120
+          echo "===== gnutls-cli merchant-ui-api.stripe.com status"
+          echo | gnutls-cli merchant-ui-api.stripe.com 2>&1 | grep -iE "status|certificate|verif" | head
           echo "===== trust store roots"
           ls /etc/ssl/certs | grep -i "digicert" | head -20
           echo "===== openssl"
