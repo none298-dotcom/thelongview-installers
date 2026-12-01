@@ -167,8 +167,11 @@ jobs:
           # The offer's button (the full screen offer puts it right of centre). A first tap can move to the next
           # offer page, so tap until the helper's "Checkout" window is up, photographing each step.
           co=""
-          for i in 1 2 3 4; do
-            xdotool mousemove --sync 910 445
+          # First tap: "Save 25% Now" on the offer page, which moves to the plan page. Second: the buy button, lower down.
+          i=0
+          for pos in "910 445" "910 558" "910 558"; do
+            i=$((i+1))
+            xdotool mousemove --sync $pos
             sleep 1
             xdotool click 1
             sleep 6
