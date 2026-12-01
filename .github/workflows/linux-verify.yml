@@ -376,6 +376,9 @@ jobs:
           import -window root artifacts/e2e-0-offer.png
           # The app presses buy itself, holds the thank-you page, then Close and Maybe Later (test switches in the app). One photograph
           # every 12 seconds for about six minutes, so each moment is on record.
+          # Stripe ignores a click made by a script, so its "Start trial" button is pressed with a real mouse click (the checkout window opens
+          # centred, so the button is always at the same place).
+          ( sleep 38; xdotool mousemove --sync 720 755; xdotool click 1; sleep 25; xdotool mousemove --sync 720 755; xdotool click 1 ) &
           for n in $(seq -w 1 30); do sleep 12; import -window root artifacts/e2e-$n.png; done
           win=$(xdotool search --onlyvisible --name "The Long View" 2>/dev/null | head -1)
           for pair in "Money:154" "Settings:206"; do
