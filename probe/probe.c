@@ -26,7 +26,7 @@ static gboolean probe(gpointer view) {
     const char *script =
         "const t=(n,u,o)=>fetch(u,o).then(r=>console.log('PROBE '+n+' '+r.status)).catch(e=>console.log('PROBE '+n+' ERR '+e));"
         "t('github-cors','https://api.github.com/zen');"
-        "t('stripe-api-get','https://api.stripe.com/v1/');"
+        "t('stripe-api-get','https://api.stripe.com/v1/',{mode:'no-cors'});"
         "t('stripe-js','https://js.stripe.com/v3/');"
         "t('stripe-merchant-ui','https://merchant-ui-api.stripe.com/elements/wallet-config');"
         "t('own-site','https://thelongviewapp.com/api/billing/prices');"

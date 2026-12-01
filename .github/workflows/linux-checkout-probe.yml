@@ -1,7 +1,8 @@
 name: Linux checkout probe
 
-# Diagnostic only: loads a live Stripe Checkout page in WebKitGTK and logs which requests fail and why,
-# once per setting. No app source, nothing published.
+# Diagnostic only: loads a live Stripe Checkout page in WebKitGTK and reports whether api.stripe.com
+# now passes TLS, with and without DigiCert's High Assurance EV root added to the trust file.
+# Nothing published; checkout addresses are removed from the log.
 
 on:
   workflow_dispatch:
@@ -14,22 +15,30 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb openbox libwebkit2gtk-4.1-dev glib-networking ca-certificates
+          sudo apt-get install -y -qq xvfb openbox libwebkit2gtk-4.1-dev glib-networking ca-certificates gnutls-bin
+      - name: The extra root
+        run: |
+          curl -s -o root.crt https://cacerts.digicert.com/DigiCertHighAssuranceEVRootCA.crt
+          openssl x509 -inform DER -in root.crt -out root.pem 2>/dev/null || cp root.crt root.pem
+          openssl x509 -in root.pem -noout -subject -fingerprint -sha256
+          cat /etc/ssl/certs/ca-certificates.crt root.pem > bundle.pem
+          echo "== gnutls-cli, system store"
+          echo | gnutls-cli api.stripe.com 2>&1 | grep "Status"
+          echo "== gnutls-cli, system store plus the root"
+          echo | gnutls-cli --x509cafile bundle.pem api.stripe.com 2>&1 | grep "Status"
       - name: Build the probe
         run: gcc -O2 -Wall -o probe/probe probe/probe.c $(pkg-config --cflags --libs webkit2gtk-4.1)
-      - name: Run it, one setting at a time
+      - name: WebKitGTK against a live Stripe page
         run: |
           Xvfb :99 -screen 0 1440x900x24 &
           sleep 2
-          openbox &
           export DISPLAY=:99
-          curl -s -o /dev/null -w "runner reaches api.stripe.com: %{http_code}\n" https://api.stripe.com/v1/
-          for flags in "" "cookies" "itp" "cookies,itp" "ephemeral" "ephemeral,cookies,itp"; do
+          openbox &
+          sleep 1
+          for mode in "none" "SSL_CERT_FILE"; do
             url=$(curl -s -X POST https://thelongviewapp.com/api/billing/checkout -H 'content-type: application/json' \
                   -d '{"billingCycle":"lifetime","from":"windows"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["checkoutUrl"])')
-            echo "===== flags [$flags]"
-            timeout 60 ./probe/probe "$url" "$flags" 2>&1 | grep -v "^$" | head -60
+            echo "===== $mode"
+            if [ "$mode" = SSL_CERT_FILE ]; then export SSL_CERT_FILE="$PWD/bundle.pem"; else unset SSL_CERT_FILE; fi
+            timeout 60 ./probe/probe "$url" "" 2>&1 | sed -E 's#https://checkout.stripe.com/[^ ]*#<URL>#g' | grep -E "preconnect|PROBE|REQUEST FAILED|TLS FAILED|LOAD FAILED|WebKitGTK"
           done
-          echo "===== no sandbox"
-          url=$(curl -s -X POST https://thelongviewapp.com/api/billing/checkout -H 'content-type: application/json' -d '{"billingCycle":"lifetime","from":"windows"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["checkoutUrl"])')
-          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 timeout 60 ./probe/probe "$url" "" 2>&1 | head -60
