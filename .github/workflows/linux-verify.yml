@@ -51,6 +51,9 @@ jobs:
           gcc -O2 -Wall -Werror -o android/desktop/app-resources/linux/the-long-view-checkout linux/checkout/checkout.c \
             $(pkg-config --cflags --libs webkit2gtk-4.1)
           chmod +x android/desktop/app-resources/linux/the-long-view-checkout
+          # The trust module the helper starts WebKitGTK with, and the one public root it uses (see tls-trust.c).
+          gcc -O2 -Wall -Wextra -Werror -shared -fPIC -o android/desktop/app-resources/linux/libtlvtrust.so linux/checkout/tls-trust.c $(pkg-config --cflags --libs gio-2.0)
+          cp linux/checkout/digicert-high-assurance-ev-root.pem android/desktop/app-resources/linux/
 
       - name: Build the AppImage and the deb
         working-directory: android
