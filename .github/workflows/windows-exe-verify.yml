@@ -1019,10 +1019,10 @@ jobs:
           function Click($x, $y) { [M.U]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400; [M.U]::mouse_event(2, 0, 0, 0, [System.IntPtr]::Zero); Start-Sleep -Milliseconds 120; [M.U]::mouse_event(4, 0, 0, 0, [System.IntPtr]::Zero) }
           Click 912 585
           $helper = $null
-          foreach ($i in 1..40) { Start-Sleep -Seconds 1; $helper = Get-Process LongViewHelper -EA SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($helper) { break } }
+          foreach ($i in 1..150) { Start-Sleep -Seconds 1; $helper = Get-Process LongViewHelper -EA SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($helper) { break } }
           if (-not $helper) { Shot "upgrade-dialog"; Write-Host "::error::the app did not open the checkout window"; exit 1 }
-          # The first WebView2 start on a fresh runner creates its data folder, which is slow.
-          Start-Sleep -Seconds 45
+          # The helper's window stays hidden until its page has loaded, so a window handle means the page is up (first WebView2 start is slow).
+          Start-Sleep -Seconds 5
           Shot "checkout-from-app"
           $fg = [W.U]::GetForegroundWindow(); $fgPid = 0; [W.U]::GetWindowThreadProcessId($fg, [ref]$fgPid) | Out-Null
           $owner = (Get-Process -Id $fgPid -EA SilentlyContinue).ProcessName
