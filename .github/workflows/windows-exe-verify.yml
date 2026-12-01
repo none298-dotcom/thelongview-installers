@@ -1124,7 +1124,9 @@ jobs:
           python ci/scripts/jab-probe.py --press "Skip" --no-require-button --print-limit 1 | Out-Null; $global:LASTEXITCODE = 0; Start-Sleep -Seconds 6
           # The app presses buy itself, holds the thank-you page, then Close and Maybe Later (test switches in the app). One photograph every
           # 12 seconds for about six minutes, so each moment is on record; then the sidebar's Money Saved and Settings.
-          foreach ($n in 1..30) { Start-Sleep -Seconds 12; Shot ("e2e-{0:d2}" -f $n) }
+          # Stripe ignores a click made by a script, so its "Start trial" button is pressed with a real mouse click (the checkout window opens
+          # centred, so the button is always at the same place on this 1920 by 1080 desktop).
+          foreach ($n in 1..30) { Start-Sleep -Seconds 12; if ($n -eq 3 -or $n -eq 5) { Click 952 842 }; Shot ("e2e-{0:d2}" -f $n) }
           Click 166 325; Start-Sleep -Seconds 4
           Shot "e2e-z-money"
           Click 147 772; Start-Sleep -Seconds 4
