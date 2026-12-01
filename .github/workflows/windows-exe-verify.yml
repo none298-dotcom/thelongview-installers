@@ -1003,9 +1003,24 @@ jobs:
           # way in: relaunch with the pop-up forced on, then "Buy yearly" opens the same upgrade dialog.
           Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 3
+          # Setup is not persisted between launches here, so the app is opened on a seeded data folder (a few weeks of check-ins).
+          $seedPy = @'
+          import json, os, sys, datetime
+          d = sys.argv[1]; os.makedirs(d, exist_ok=True)
+          today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
+          for i in range(24):
+              day = start + datetime.timedelta(days=i)
+              ledger[day.isoformat()] = {"cigarettesSmoked": 4.0, "isLogged": True, "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
+          json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0}, "trackingStartDay": start.isoformat(), "ledger": ledger}, open(os.path.join(d, "state.json"), "w"))
+          '@
+          Set-Content -Path "$env:RUNNER_TEMP\seed2.py" -Value $seedPy
+          $seedDir = Join-Path $env:RUNNER_TEMP "seeded-data"
+          python "$env:RUNNER_TEMP\seed2.py" $seedDir
+          $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = $seedDir
           $env:THE_LONG_VIEW_TRIAL_NOTICE = "ENDS_TODAY"
           Start-Process -FilePath "${{ steps.launch.outputs.exe }}" | Out-Null
           Remove-Item Env:THE_LONG_VIEW_TRIAL_NOTICE
+          Remove-Item Env:THE_LONG_VIEW_DESKTOP_DATA_DIR
           Start-Sleep -Seconds ${{ inputs.wait_seconds }}
           # A real launch opens on the intro video until it is skipped. Skip is reachable by the Access Bridge now (IntroVideo.kt),
           # so press it, and carry on only once the main window is up. Nothing to skip is not an error.
@@ -1057,19 +1072,32 @@ jobs:
           Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
           Get-Process LongViewHelper -EA SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 3
+          # Setup is not persisted between launches here, so the app is opened on a seeded data folder (a few weeks of check-ins).
+          $seedPy = @'
+          import json, os, sys, datetime
+          d = sys.argv[1]; os.makedirs(d, exist_ok=True)
+          today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
+          for i in range(24):
+              day = start + datetime.timedelta(days=i)
+              ledger[day.isoformat()] = {"cigarettesSmoked": 4.0, "isLogged": True, "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
+          json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0}, "trackingStartDay": start.isoformat(), "ledger": ledger}, open(os.path.join(d, "state.json"), "w"))
+          '@
+          Set-Content -Path "$env:RUNNER_TEMP\seed2.py" -Value $seedPy
+          $seedDir = Join-Path $env:RUNNER_TEMP "seeded-data"
+          python "$env:RUNNER_TEMP\seed2.py" $seedDir
+          $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = $seedDir
           $env:THE_LONG_VIEW_TRIAL_NOTICE = "ENDS_TODAY"
+          $env:THE_LONG_VIEW_TEST_AUTOBUY = "1"
           $env:THE_LONG_VIEW_TEST_FORCE_BROWSER = "1"
           Start-Process -FilePath "${{ steps.launch.outputs.exe }}" | Out-Null
           Remove-Item Env:THE_LONG_VIEW_TRIAL_NOTICE
           Remove-Item Env:THE_LONG_VIEW_TEST_FORCE_BROWSER
+          Remove-Item Env:THE_LONG_VIEW_TEST_AUTOBUY
+          Remove-Item Env:THE_LONG_VIEW_DESKTOP_DATA_DIR
           Start-Sleep -Seconds ${{ inputs.wait_seconds }}
           python ci/scripts/jab-probe.py --press "Skip" --no-require-button --print-limit 1 | Out-Null; $global:LASTEXITCODE = 0; Start-Sleep -Seconds 6
-          Click 912 585
-          Start-Sleep -Seconds 8
-          Shot "forced-browser-1-reload-offered"
-          python ci/scripts/jab-probe.py --press "Reload Check Out" --print-limit 3
-          $global:LASTEXITCODE = 0
-          Start-Sleep -Seconds 12
+          # The test switches press buy and then Reload Check Out themselves; the browser opens about ten seconds after the buy.
+          Start-Sleep -Seconds 25
           Shot "forced-browser-2-browser-open"
           $fg = [W.U]::GetForegroundWindow(); $fgPid = 0; [W.U]::GetWindowThreadProcessId($fg, [ref]$fgPid) | Out-Null
           $owner = (Get-Process -Id $fgPid -EA SilentlyContinue).ProcessName
