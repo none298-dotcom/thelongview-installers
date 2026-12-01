@@ -26,8 +26,11 @@ jobs:
           echo | gnutls-cli api.stripe.com 2>&1 | grep "Status"
           echo "== gnutls-cli, system store plus the root"
           echo | gnutls-cli --x509cafile bundle.pem api.stripe.com 2>&1 | grep "Status"
-      - name: Build the probe
-        run: gcc -O2 -Wall -o probe/probe probe/probe.c $(pkg-config --cflags --libs webkit2gtk-4.1)
+      - name: Build the probe and the trust module
+        run: |
+          gcc -O2 -Wall -o probe/probe probe/probe.c $(pkg-config --cflags --libs webkit2gtk-4.1)
+          mkdir -p probe/gio
+          gcc -O2 -Wall -Wextra -shared -fPIC -o probe/gio/libtlvtrust.so probe/tls-trust.c $(pkg-config --cflags --libs gio-2.0)
       - name: WebKitGTK against a live Stripe page
         run: |
           Xvfb :99 -screen 0 1440x900x24 &
@@ -35,10 +38,10 @@ jobs:
           export DISPLAY=:99
           openbox &
           sleep 1
-          for mode in "none" "SSL_CERT_FILE"; do
+          for mode in "none" "module"; do
             url=$(curl -s -X POST https://thelongviewapp.com/api/billing/checkout -H 'content-type: application/json' \
                   -d '{"billingCycle":"lifetime","from":"windows"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["checkoutUrl"])')
             echo "===== $mode"
-            if [ "$mode" = SSL_CERT_FILE ]; then export SSL_CERT_FILE="$PWD/bundle.pem"; else unset SSL_CERT_FILE; fi
-            timeout 60 ./probe/probe "$url" "" 2>&1 | sed -E 's#https://checkout.stripe.com/[^ ]*#<URL>#g' | grep -E "preconnect|PROBE|REQUEST FAILED|TLS FAILED|LOAD FAILED|WebKitGTK"
+            if [ "$mode" = module ]; then export GIO_EXTRA_MODULES="$PWD/probe/gio" TLV_EXTRA_ROOT="$PWD/probe/digicert-high-assurance-ev-root.pem"; else unset GIO_EXTRA_MODULES TLV_EXTRA_ROOT; fi
+            timeout 60 ./probe/probe "$url" "" 2>&1 | sed -E 's#https://checkout.stripe.com/[^ ]*#<URL>#g' | grep -E "preconnect|PROBE|REQUEST FAILED|TLS FAILED|LOAD FAILED|WebKitGTK|tls-trust"
           done
