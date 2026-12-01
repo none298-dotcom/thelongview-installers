@@ -337,11 +337,58 @@ jobs:
           app=$(find android/desktop/build/compose/binaries/main/app -path "*/bin/*" -type f -perm -u+x | head -1)
           for p in loading reload reloading browser thankyou askreview askemail askboth askemailattach askbothattach askattachonly; do
             THE_LONG_VIEW_CHECKOUT_PANEL=$p "$app" > artifacts/panel-$p.log 2>&1 &
-            sleep 25
+            for i in $(seq 1 90); do xdotool search --onlyvisible --name "The Long View" >/dev/null 2>&1 && break; sleep 1; done
+            sleep 10
             import -window root artifacts/linux-panel-$p.png
             pkill -f "bin/The Long Vie[w]" || true
-            sleep 3
+            sleep 6
           done
+
+      # The real thing, on this real Linux desktop: tap the offer, pay $0 with a one-use code in Stripe's own page inside the app,
+      # see the thank-you screen, close it, and see the app with everything enabled.
+      - name: "End-to-end $0 purchase, in the app"
+        env:
+          DISPLAY: ":99"
+          THE_LONG_VIEW_DESKTOP_DATA_DIR: ${{ runner.temp }}/e2e
+          THE_LONG_VIEW_TEST_PROMO: ${{ secrets.TLV_E2E_CODE_LIN }}
+          THE_LONG_VIEW_TEST_EMAIL: hello@littlebirdtrading.com
+          TLV_CHECKOUT_AUTOCLICK: "1"
+          TLV_CHECKOUT_EMAIL: hello@littlebirdtrading.com
+        run: |
+          mkdir -p "$THE_LONG_VIEW_DESKTOP_DATA_DIR" artifacts
+          python3 - <<'PY'
+          import json, os, datetime
+          d = os.environ["THE_LONG_VIEW_DESKTOP_DATA_DIR"]
+          today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
+          for i in range(24):
+              day = start + datetime.timedelta(days=i); n = max(0, 8 - i // 3)
+              ledger[day.isoformat()] = {"cigarettesSmoked": float(n), "isLogged": True, "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
+          json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0}, "trackingStartDay": start.isoformat(), "ledger": ledger}, open(os.path.join(d, "state.json"), "w"))
+          PY
+          app=$(find android/desktop/build/compose/binaries/main/app -path "*/bin/*" -type f -perm -u+x | head -1)
+          "$app" > artifacts/e2e.log 2>&1 &
+          win=""
+          for i in $(seq 1 90); do win=$(xdotool search --onlyvisible --name "The Long View" 2>/dev/null | head -1); [ -n "$win" ] && break; sleep 1; done
+          sleep 10
+          import -window root artifacts/e2e-0-offer.png
+          xdotool mousemove --sync 910 445; sleep 1; xdotool click 1; sleep 6
+          xdotool mousemove --sync 910 558; sleep 1; xdotool click 1
+          sleep 45
+          import -window root artifacts/e2e-1-checkout-in-app.png
+          for i in $(seq 1 24); do sleep 5; if [ -z "$(xdotool search --onlyvisible --name '^Checkout$' 2>/dev/null)" ]; then break; fi; done
+          sleep 20
+          import -window root artifacts/e2e-2-thank-you.png
+          xdotool mousemove --sync 812 106; sleep 1; xdotool click 1; sleep 4
+          import -window root artifacts/e2e-3-after-close.png
+          xdotool mousemove --sync 594 563; sleep 1; xdotool click 1; sleep 6
+          import -window root artifacts/e2e-4-back-in-the-app.png
+          win=$(xdotool search --onlyvisible --name "The Long View" 2>/dev/null | head -1)
+          for pair in "Money:154" "Settings:206"; do
+            name=${pair%%:*}; y=${pair##*:}
+            xdotool mousemove --window "$win" 100 "$y" click 1; sleep 4
+            import -window root "artifacts/e2e-5-$(echo $name | tr A-Z a-z).png"
+          done
+          pkill -f "bin/The Long Vie[w]" || true
 
       - name: Upload the photographs on their own (small, quick to read)
         if: always()
