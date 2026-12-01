@@ -1052,14 +1052,14 @@ jobs:
           # Setup is not persisted between launches in this workflow, so the app is opened on a seeded data folder (a few weeks of check-ins),
           # which puts it straight on the main screen.
           $seed = @'
-import json, os, sys, datetime
-d = sys.argv[1]; os.makedirs(d, exist_ok=True)
-today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
-for i in range(24):
-    day = start + datetime.timedelta(days=i); n = max(0, 8 - i // 3)
-    ledger[day.isoformat()] = {"cigarettesSmoked": float(n), "isLogged": True, "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
-json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0}, "trackingStartDay": start.isoformat(), "ledger": ledger}, open(os.path.join(d, "state.json"), "w"))
-'@
+          import json, os, sys, datetime
+          d = sys.argv[1]; os.makedirs(d, exist_ok=True)
+          today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
+          for i in range(24):
+              day = start + datetime.timedelta(days=i); n = max(0, 8 - i // 3)
+              ledger[day.isoformat()] = {"cigarettesSmoked": float(n), "isLogged": True, "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
+          json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0}, "trackingStartDay": start.isoformat(), "ledger": ledger}, open(os.path.join(d, "state.json"), "w"))
+          '@
           Set-Content -Path "$env:RUNNER_TEMP\seed.py" -Value $seed
           $dataDir = Join-Path $env:RUNNER_TEMP "panels-data"
           python "$env:RUNNER_TEMP\seed.py" $dataDir
@@ -1098,14 +1098,14 @@ json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0
           # Setup is not persisted between launches in this workflow, so the app is opened on a seeded data folder (a few weeks of check-ins),
           # which puts it straight on the main screen.
           $seed = @'
-import json, os, sys, datetime
-d = sys.argv[1]; os.makedirs(d, exist_ok=True)
-today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
-for i in range(24):
-    day = start + datetime.timedelta(days=i); n = max(0, 8 - i // 3)
-    ledger[day.isoformat()] = {"cigarettesSmoked": float(n), "isLogged": True, "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
-json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0}, "trackingStartDay": start.isoformat(), "ledger": ledger}, open(os.path.join(d, "state.json"), "w"))
-'@
+          import json, os, sys, datetime
+          d = sys.argv[1]; os.makedirs(d, exist_ok=True)
+          today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
+          for i in range(24):
+              day = start + datetime.timedelta(days=i); n = max(0, 8 - i // 3)
+              ledger[day.isoformat()] = {"cigarettesSmoked": float(n), "isLogged": True, "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
+          json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0}, "trackingStartDay": start.isoformat(), "ledger": ledger}, open(os.path.join(d, "state.json"), "w"))
+          '@
           Set-Content -Path "$env:RUNNER_TEMP\seed.py" -Value $seed
           $dataDir = Join-Path $env:RUNNER_TEMP "e2e-data"
           python "$env:RUNNER_TEMP\seed.py" $dataDir
