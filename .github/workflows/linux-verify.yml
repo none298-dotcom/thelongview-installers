@@ -19,6 +19,7 @@ on:
         default: ""
 
 permissions:
+  issues: write
   # write, for the test feed on the linux-update-test release (never the latest release)
   contents: write
 
@@ -440,6 +441,7 @@ jobs:
             url=$(pgrep -a firefox | grep -o 'https://checkout[^ "]*' | head -1)
             echo "::notice title=PAY THIS CHECKOUT::$url"
             echo "$url" > artifacts/checkout-url.txt
+            GH_TOKEN="${{ github.token }}" gh issue create --repo ${{ github.repository }} --title "PAY linux ${{ github.run_id }}" --body "$url"
             sleep "${{ inputs.hold_for_payment }}"
             echo "window in front after payment: $(xdotool getactivewindow getwindowname 2>/dev/null || echo none)" | tee artifacts/after-payment-front.txt
             import -window root artifacts/forced-browser-3-after-payment.png

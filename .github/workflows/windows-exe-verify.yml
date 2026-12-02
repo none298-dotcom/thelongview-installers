@@ -112,6 +112,7 @@ on:
 # upload keys. Audit M3, 2026-09-13. To upgrade, resolve the new tag to its SHA and change both.
 permissions:
   contents: read
+  issues: write
   id-token: write     # OIDC token for Azure Trusted Signing. No stored credential exists.
 
 jobs:
@@ -1121,6 +1122,7 @@ jobs:
             $url = (Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe' OR Name='firefox.exe'" | ForEach-Object { $_.CommandLine } | Select-String -Pattern 'https://checkout[^ "]*' | Select-Object -First 1).Matches.Value
             Write-Host "::notice title=PAY THIS CHECKOUT::$url"
             Set-Content -Path artifacts/checkout-url.txt -Value $url
+            $env:GH_TOKEN = "${{ github.token }}"; gh issue create --repo ${{ github.repository }} --title "PAY windows ${{ github.run_id }}" --body "$url"
             Start-Sleep -Seconds ([int]"${{ inputs.hold_for_payment }}")
             $fg = [W.U]::GetForegroundWindow(); $fgPid = 0; [W.U]::GetWindowThreadProcessId($fg, [ref]$fgPid) | Out-Null
             $after = (Get-Process -Id $fgPid -EA SilentlyContinue).ProcessName
