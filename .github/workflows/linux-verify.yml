@@ -7,6 +7,9 @@ name: Build and verify Linux
 on:
   workflow_dispatch:
     inputs:
+      hold_for_payment:
+        description: "Seconds to wait after the forced browser opens, so the owner can pay the printed checkout URL (0 = off)"
+        default: "0"
       source_ref:
         description: "Commit of the private app repo to build"
         required: true
@@ -408,6 +411,7 @@ jobs:
           THE_LONG_VIEW_TRIAL_NOTICE: ENDS_TODAY
           THE_LONG_VIEW_TEST_AUTOBUY: "1"
           THE_LONG_VIEW_TEST_FORCE_BROWSER: "1"
+          THE_LONG_VIEW_TEST_PROMO: ${{ secrets.TLV_E2E_CODE_LIN2 }}
         run: |
           mkdir -p "$THE_LONG_VIEW_DESKTOP_DATA_DIR" artifacts
           which firefox google-chrome chromium 2>/dev/null || true
@@ -432,6 +436,17 @@ jobs:
           echo "window in front: $active" | tee artifacts/forced-browser-front.txt
           import -window root artifacts/forced-browser-2-front.png
           echo "$active" | grep -qiE "firefox|chrome|chromium|mozilla" || { echo "::error::the browser did not open in front (front: $active)"; exit 1; }
+          if [ "${{ inputs.hold_for_payment }}" != "0" ]; then
+            url=$(pgrep -a firefox | grep -o 'https://checkout[^ "]*' | head -1)
+            echo "::notice title=PAY THIS CHECKOUT::$url"
+            echo "$url" > artifacts/checkout-url.txt
+            sleep "${{ inputs.hold_for_payment }}"
+            echo "window in front after payment: $(xdotool getactivewindow getwindowname 2>/dev/null || echo none)" | tee artifacts/after-payment-front.txt
+            import -window root artifacts/forced-browser-3-after-payment.png
+            xdotool search --onlyvisible --name "The Long View" windowactivate 2>/dev/null || true
+            sleep 3
+            import -window root artifacts/forced-browser-4-app.png
+          fi
           pkill firefox || true
 
       - name: Upload the photographs on their own (small, quick to read)

@@ -43,6 +43,9 @@ name: Build and verify Windows EXE
 on:
   workflow_dispatch:
     inputs:
+      hold_for_payment:
+        description: "Seconds to wait after the forced browser opens, so the owner can pay the printed checkout URL (0 = off)"
+        default: "0"
       # Each mode injects a DIFFERENT known defect, because one defect does not
       # exercise every assertion.
       #
@@ -1097,9 +1100,11 @@ jobs:
           $env:THE_LONG_VIEW_TRIAL_NOTICE = "ENDS_TODAY"
           $env:THE_LONG_VIEW_TEST_AUTOBUY = "1"
           $env:THE_LONG_VIEW_TEST_FORCE_BROWSER = "1"
+          if ("${{ inputs.hold_for_payment }}" -ne "0") { $env:THE_LONG_VIEW_TEST_PROMO = "${{ secrets.TLV_E2E_CODE_WIN2 }}" }
           Start-Process -FilePath "${{ steps.launch.outputs.exe }}" | Out-Null
           Remove-Item Env:THE_LONG_VIEW_TRIAL_NOTICE
           Remove-Item Env:THE_LONG_VIEW_TEST_FORCE_BROWSER
+          Remove-Item Env:THE_LONG_VIEW_TEST_PROMO -EA SilentlyContinue
           Remove-Item Env:THE_LONG_VIEW_TEST_AUTOBUY
           Remove-Item Env:THE_LONG_VIEW_DESKTOP_DATA_DIR
           Start-Sleep -Seconds ${{ inputs.wait_seconds }}
@@ -1112,6 +1117,17 @@ jobs:
           Write-Host "foreground window belongs to: $owner"
           Set-Content -Path artifacts/forced-browser-foreground.txt -Value $owner
           if ($owner -notmatch "msedge|chrome|firefox|iexplore|brave") { Write-Host "::error::the browser did not open in front (foreground: $owner)"; exit 1 }
+          if ("${{ inputs.hold_for_payment }}" -ne "0") {
+            $url = (Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe' OR Name='firefox.exe'" | ForEach-Object { $_.CommandLine } | Select-String -Pattern 'https://checkout[^ "]*' | Select-Object -First 1).Matches.Value
+            Write-Host "::notice title=PAY THIS CHECKOUT::$url"
+            Set-Content -Path artifacts/checkout-url.txt -Value $url
+            Start-Sleep -Seconds ([int]"${{ inputs.hold_for_payment }}")
+            $fg = [W.U]::GetForegroundWindow(); $fgPid = 0; [W.U]::GetWindowThreadProcessId($fg, [ref]$fgPid) | Out-Null
+            $after = (Get-Process -Id $fgPid -EA SilentlyContinue).ProcessName
+            Write-Host "foreground after payment: $after"
+            Set-Content -Path artifacts/after-payment-foreground.txt -Value $after
+            Shot "forced-browser-3-after-payment"
+          }
           Get-Process msedge, chrome, firefox -EA SilentlyContinue | Stop-Process -Force
 
       # Every checkout panel on its own, on this real Windows desktop (the app's own debug switch, unset in real runs).
