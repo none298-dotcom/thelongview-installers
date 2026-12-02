@@ -1052,6 +1052,13 @@ jobs:
           Start-Sleep -Seconds 2
           if (-not $front) { Write-Host "::error::the checkout window opened behind $owner"; exit 1 }
 
+      - name: "Guard: the one-use purchase code must have been accepted"
+        if: always()
+        shell: pwsh
+        run: |
+          $m = Join-Path $env:TEMP "tlv-e2e-promo-rejected.txt"
+          if (Test-Path $m) { Write-Host "::error::the checkout refused the one-use test code, so no purchase happened: $(Get-Content $m -Raw)"; exit 1 }
+
       # The browser path: the page never counts as loaded (test switch), so Reload Check Out shows, and after it is pressed and a few
       # seconds more the browser opens. It must be in front of the app, and the app keeps showing its waiting text.
       - name: "Forced browser: checkout opens in front of the app"

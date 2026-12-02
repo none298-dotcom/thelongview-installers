@@ -395,6 +395,11 @@ jobs:
 
       # The browser path: the page never counts as loaded (test switch), Reload Check Out is pressed by the test switch, and the
       # browser opens. It must be the window in front, and the app keeps showing its waiting text.
+      - name: "Guard: the one-use purchase code must have been accepted"
+        if: always()
+        run: |
+          if [ -f /tmp/tlv-e2e-promo-rejected.txt ]; then echo "::error::the checkout refused the one-use test code, so no purchase happened: $(cat /tmp/tlv-e2e-promo-rejected.txt)"; exit 1; fi
+
       - name: "Forced browser: checkout opens in front of the app"
         continue-on-error: true
         env:
