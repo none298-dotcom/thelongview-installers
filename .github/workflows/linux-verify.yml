@@ -351,6 +351,7 @@ jobs:
           DISPLAY: ":99"
           THE_LONG_VIEW_DESKTOP_DATA_DIR: ${{ runner.temp }}/e2e
           THE_LONG_VIEW_TEST_PROMO: ${{ secrets.TLV_E2E_CODE_LIN }}
+          JAVA_TOOL_OPTIONS: "-Dthelongview.profileName=Sam"
           THE_LONG_VIEW_TRIAL_NOTICE: ENDS_TODAY
           THE_LONG_VIEW_TEST_AUTOBUY: "1"
           THE_LONG_VIEW_TEST_AUTOFLOW: "1"
