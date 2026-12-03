@@ -50,7 +50,7 @@ for ($i=84; $i -ge 0; $i--) {
   $ledger[$dt.ToString('yyyy-MM-dd')]=@{ cigarettesSmoked=[Math]::Max(0,[Math]::Round(20*(1-(84-$i)/84*1.25))); pouches=[Math]::Max(2,[Math]::Round(6-4*(84-$i)/84)); isLogged=$true; loggedAtEpochMillis=([DateTimeOffset]$dt).ToUnixTimeMilliseconds() }
 }
 $state = @{
- profile=@{currentAge=42;sex='female';yearsSmoking=25.0;baselineCigarettesPerDay=20.0;extras=@{POUCHES=@{baselinePerDay=6.0;pricePerPack=12.75;unitsPerPack=20.0}}}
+ profile=@{currentAge=42;sex='female';yearsSmoking=25.0;baselineCigarettesPerDay=20.0;extras=@(@{habit='pouches';baselinePerDay=6.0;pricePerPack=12.75;unitsPerPack=20.0})}
  ledger=$ledger; settings=@{dailyReminderTime="20:00";deadlineLocalTime="00:00";pricePerPack=12.75;cigarettesPerPack=20.0}
  trackingStartDay=$today.AddDays(-84).ToString('yyyy-MM-dd')
 }
