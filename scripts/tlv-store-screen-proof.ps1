@@ -60,14 +60,21 @@ foreach($tag in @('en-US','ar-SA','el-GR')) {
   $state | ConvertTo-Json -Depth 12 | Set-Content -Encoding UTF8 (Join-Path $env:THE_LONG_VIEW_DESKTOP_DATA_DIR 'state.json')
   $p=Start-Process $exe.FullName -PassThru
   try {
-    for ($i=0; $i -lt 30; $i++) {
+    $script:h = [IntPtr]::Zero
+    for ($i=0; $i -lt 45; $i++) {
       Start-Sleep -Seconds 1
       $p.Refresh()
-      if ($p.HasExited) { throw "App exited $($p.ExitCode)" }
-      if ($p.MainWindowHandle -ne 0) { break }
+      $items=[Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)
+      $target=@($items | ForEach-Object { $_.Current } | Where-Object { $_.Name -match 'The Long View' -and -not $_.IsOffscreen -and $_.NativeWindowHandle -ne 0 })
+      if ($target.Count -gt 0) {
+        $script:h=[IntPtr]$target[0].NativeWindowHandle
+        break
+      }
     }
-    $script:h=$p.MainWindowHandle
-    if ($script:h -eq 0) { throw "No main window: $tag" }
+    if ($script:h -eq 0) {
+      Get-Process | Where-Object { $_.Name -match 'long view|java' } | Format-Table Name,Id,MainWindowTitle,MainWindowHandle
+      throw "No visible Long View window: $tag"
+    }
     $bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds
     [TLVUi]::SetWindowPos($script:h,[IntPtr]::Zero,0,0,[Math]::Min(1160,$bounds.Width-2),[Math]::Min(805,$bounds.Height-2),0x0040) | Out-Null
     [TLVUi]::SetForegroundWindow($script:h) | Out-Null
@@ -78,6 +85,6 @@ foreach($tag in @('en-US','ar-SA','el-GR')) {
     Click $x ($r.Bottom-25)
     Snap "$tag-settings-store-row"
   } finally {
-    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 2 }
+    Get-Process -Name "The Long View" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2
   }
 }

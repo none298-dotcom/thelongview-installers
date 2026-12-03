@@ -31,37 +31,6 @@ jobs:
           $entry = Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Long View*' -and $_.Publisher -eq 'Little Bird Trading LLC' -and $_.UninstallString -and $_.DisplayVersion -match '^1\.4\.32(\.0)?$' }
           if (-not $entry) { throw 'No matching registered app and uninstall entry' }
           Write-Host 'Store marker, Start menu, publisher, version and uninstall registration verified'
-      - name: Launch the installed Store app and find its window
-        shell: pwsh
-        run: |
-          $exe = Get-ChildItem "$env:LOCALAPPDATA\The Long View" -Filter 'The Long View.exe' -File
-          if (-not $exe) { throw 'Installed app not found' }
-          $p = Start-Process $exe.FullName -PassThru
-          Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-          try {
-            for ($i=0; $i -lt 30; $i++) {
-              Start-Sleep -Seconds 2
-              $p.Refresh()
-              if ($p.HasExited) { throw "App quit: $($p.ExitCode)" }
-              $elements = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)
-              $target = @($elements | ForEach-Object { $_.Current } | Where-Object { $_.Name -match 'The Long View' -and -not $_.IsOffscreen })
-              if ($target.Count -gt 0) { break }
-            }
-            if ($target.Count -eq 0) { throw 'No visible Long View window' }
-            Write-Host "Installed Window: $($target[0].Name)"
-            Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-            $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $b = [System.Drawing.Bitmap]::new($r.Width,$r.Height)
-            $g = [System.Drawing.Graphics]::FromImage($b)
-            $g.CopyFromScreen($r.Location,[System.Drawing.Point]::Empty,$r.Size)
-            $b.Save("$PWD/tlv-store-installed.png")
-            $g.Dispose()
-            $b.Dispose()
-          } finally { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: tlv-store-installed
-          path: tlv-store-installed.png
       - name: Screenshot exact signed installed Store-mode app without account or purchase
         shell: pwsh
         run: scripts/tlv-store-screen-proof.ps1
