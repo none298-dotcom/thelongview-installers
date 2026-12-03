@@ -31,6 +31,17 @@ jobs:
           $entry = Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Long View*' -and $_.Publisher -eq 'Little Bird Trading LLC' -and $_.UninstallString -and $_.DisplayVersion -match '^1\.4\.32(\.0)?$' }
           if (-not $entry) { throw 'No matching registered app and uninstall entry' }
           Write-Host 'Store marker, Start menu, publisher, version and uninstall registration verified'
+      - name: Read exact installed Windows runtime module inventory
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'The Long View'
+          $f = Get-ChildItem $root -Filter release -File -Recurse | Where-Object { (Get-Content $_.FullName) -match '^MODULES=' } | Select-Object -First 1
+          if (-not $f) { throw 'Shipped runtime release metadata was not found' }
+          $lines = @((Get-Content $f.FullName) | Where-Object { $_ -match '^(JAVA_VERSION|MODULES)=' })
+          $lines | Write-Output
+          New-Item -ItemType Directory -Force tlv-windows-screens | Out-Null
+          $lines | Set-Content -Encoding utf8 tlv-windows-screens/runtime-modules.txt
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "Resolution unchanged: $_" }
       - name: Screenshot exact signed installed Store-mode app without account or purchase
         shell: pwsh
         run: scripts/tlv-store-screen-proof.ps1

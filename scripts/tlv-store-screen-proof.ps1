@@ -22,7 +22,7 @@ New-Item -ItemType Directory -Force $env:THE_LONG_VIEW_DESKTOP_DATA_DIR | Out-Nu
 function Snap([string]$prefix) {
   $r = New-Object TLVUi+RECT; [TLVUi]::GetClientRect($script:h,[ref]$r) | Out-Null
   $p = New-Object TLVUi+POINT; [TLVUi]::ClientToScreen($script:h,[ref]$p) | Out-Null
-  $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $screen = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
   if ($r.Right -lt 750 -or $r.Bottom -lt 560 -or $p.X -lt 0 -or $p.Y -lt 0 -or $p.X+$r.Right -gt $screen.Right -or $p.Y+$r.Bottom -gt $screen.Bottom) {
     throw "Invalid client box: ($($p.X), $($p.Y)), $($r.Right)x$($r.Bottom), screen $screen"
   }
@@ -75,7 +75,7 @@ foreach($tag in @('en-US','ar-SA','el-GR')) {
       Get-Process | Where-Object { $_.Name -match 'long view|java' } | Format-Table Name,Id,MainWindowTitle,MainWindowHandle
       throw "No visible Long View window: $tag"
     }
-    $bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bounds=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     [TLVUi]::SetWindowPos($script:h,[IntPtr]::Zero,0,0,[Math]::Min(1160,$bounds.Width-2),[Math]::Min(805,$bounds.Height-2),0x0040) | Out-Null
     [TLVUi]::SetForegroundWindow($script:h) | Out-Null
     Start-Sleep -Seconds 3
