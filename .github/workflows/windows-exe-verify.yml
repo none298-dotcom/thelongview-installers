@@ -6,6 +6,7 @@ jobs:
   store-mode:
     runs-on: windows-latest
     steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - name: Verify immutable signed EXE
         shell: pwsh
         run: |
@@ -61,3 +62,12 @@ jobs:
         with:
           name: tlv-store-installed
           path: tlv-store-installed.png
+      - name: Screenshot exact signed installed Store-mode app without account or purchase
+        shell: pwsh
+        run: scripts/tlv-store-screen-proof.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: tlv-windows-screens
+          path: tlv-windows-screens
+          retention-days: 3
