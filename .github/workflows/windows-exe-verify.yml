@@ -1114,7 +1114,12 @@ jobs:
               $stillOwned = Get-Process -Id $oldProcess.Id -ErrorAction SilentlyContinue
               if (-not $stillOwned) { continue }
               if (-not $stillOwned.Path -or $stillOwned.StartTime -ne $oldProcess.StartTime -or [IO.Path]::GetFullPath($stillOwned.Path) -ine $installed) { throw 'Prior launch PID identity changed' }
-              Stop-Process -Id $stillOwned.Id -Force -ErrorAction Stop
+              try {
+                Stop-Process -Id $stillOwned.Id -Force -ErrorAction Stop
+              } catch {
+                if (-not (Test-TlvOwnedStopRace -StopError $_ -ProcessId $stillOwned.Id)) { throw }
+                Write-Host "Verified prior process $($stillOwned.Id) already exited"
+              }
             }
             Wait-Process -Id $oldIds -Timeout 15 -ErrorAction SilentlyContinue
             if (@(Get-TlvExactProcesses $installed).Count -ne 0) { throw 'Prior installed launch did not fully stop' }

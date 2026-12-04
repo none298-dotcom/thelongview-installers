@@ -48,3 +48,20 @@ function Get-TlvLaunchSnapshot {
   $window = Select-TlvInstalledWindow -ExactProcesses $owned -Relations $relations -LaunchId $LaunchId
   [pscustomobject]@{ Window = $window; Processes = $owned }
 }
+
+function Test-TlvOwnedStopRace {
+  param(
+    [Parameter(Mandatory)][System.Management.Automation.ErrorRecord]$StopError,
+    [Parameter(Mandatory)][int]$ProcessId
+  )
+  # Never suppress access-denied or any other stop failure. Even the specific
+  # missing-process result is only benign if a fresh OS lookup confirms the PID
+  # is gone; PID reuse or any still-live process must keep the gate red.
+  if ($StopError.FullyQualifiedErrorId -ne 'NoProcessFoundForGivenId,Microsoft.PowerShell.Commands.StopProcessCommand') { return $false }
+  try {
+    [Diagnostics.Process]::GetProcessById($ProcessId).Dispose()
+    return $false
+  } catch [ArgumentException] {
+    return $true
+  }
+}
