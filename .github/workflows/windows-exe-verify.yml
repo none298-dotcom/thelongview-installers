@@ -1939,6 +1939,7 @@ jobs:
           Add-Type @"
           using System; using System.Runtime.InteropServices;
           public class TLVUi {
+           [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
            [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
            [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
