@@ -1108,6 +1108,8 @@ jobs:
           $evidence = Join-Path $PWD 'artifacts/bound-access'
           New-Item -ItemType Directory -Path $evidence -Force | Out-Null
           Start-Transcript -Path (Join-Path $evidence 'guarded-run.txt')
+          $testData = $null
+          $testMediaOption = $null
           try {
             if (-not $env:TLV_INSTALLED_EXE -or -not (Test-Path $env:TLV_INSTALLED_EXE)) { throw 'No certified installed exe' }
             $installed = [IO.Path]::GetFullPath($env:TLV_INSTALLED_EXE)
@@ -1138,10 +1140,14 @@ jobs:
             if (@(Get-TlvExactProcesses $installed).Count -ne 0) { throw 'Prior installed launch did not fully stop' }
             $testData = Join-Path $env:RUNNER_TEMP ('tlv-keyboard-' + [Guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $testData | Out-Null
+            $testMedia = Join-Path $testData 'intro-keyboard-neutral.mp4'
+            Copy-Item -LiteralPath $clip.FullName -Destination $testMedia
+            if ((Get-FileHash -LiteralPath $testMedia -Algorithm SHA256).Hash -ine 'fe4a72db1d43729cafdb3fead618f00cadc0fd87d2501826c3385e5db3c9904b') { throw 'Local test media copy differs' }
+            $testMediaOption = $testMedia.Replace('\','/')
             try {
               $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = $testData
-              $env:JAVA_TOOL_OPTIONS = ('-Duser.language=en -Duser.country=US "-Dthelongview.testIntroVideo={0}"' -f $clip.FullName)
-              $fresh = Start-Process -FilePath $installed -PassThru
+              $env:JAVA_TOOL_OPTIONS = ('-Duser.language=en -Duser.country=US "-Dthelongview.testIntroVideo={0}" -Xlog:arguments=trace -Djfxmedia.loglevel=debug' -f $testMediaOption)
+              $fresh = Start-Process -FilePath $installed -PassThru -RedirectStandardOutput (Join-Path $testData 'intro-stdout.txt') -RedirectStandardError (Join-Path $testData 'intro-stderr.txt')
               for ($i=0; $i -lt 40; $i++) {
                 $fresh.Refresh()
                 if ($fresh.HasExited) { throw 'Fresh installed process exited before intro verification' }
@@ -1194,6 +1200,9 @@ jobs:
             if ($keyboardExit -ne 0 -or -not (Test-Path (Join-Path $keyboardEvidence 'PASS.txt'))) { throw 'Installed app did not prove the real keyboard Intro to Photo transition' }
             ./ci/scripts/store-nvda-focus.ps1 -MustSay "Choose your photo" -OutDir $evidence -ExpectedHwnd $hwnd -ExpectedProcessId $targetPid -ExpectedExecutable $installed
           } finally {
+            if ($testData -and $testMediaOption -and (Test-Path -LiteralPath $testData)) {
+              ./ci/scripts/store-intro-runtime-facts.ps1 -DiagnosticDirectory $testData -ExpectedMediaPath $testMediaOption -EvidenceFile (Join-Path $evidence 'intro-runtime-facts.json')
+            }
             $nvdaLog = Join-Path $evidence 'nvda.log'
             if (Test-Path $nvdaLog) {
               Select-String -Path $nvdaLog -SimpleMatch 'Speaking [' | ForEach-Object { $_.Line } |
@@ -2110,6 +2119,7 @@ jobs:
             artifacts/runtime-modules.txt
             artifacts/provenance.txt
             artifacts/bound-access/guarded-run.txt
+            artifacts/bound-access/intro-runtime-facts.json
             artifacts/bound-access/*-tree*.txt
             artifacts/bound-access/nvda-speech.txt
             artifacts/bound-access/nvda-event-speech.txt
