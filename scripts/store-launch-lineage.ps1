@@ -65,3 +65,15 @@ function Test-TlvOwnedStopRace {
     return $true
   }
 }
+
+function Test-TlvOfflinePhotoTree {
+  param([Parameter(Mandatory)][object[]]$Tree)
+  if ($Tree | Select-String -SimpleMatch "name='Introduction video'") { return $false }
+  if (-not ($Tree | Select-String -Pattern "^[ ]*label[ ]+name='Why do you want to quit\?'[ ]+states=")) { return $false }
+  return [bool]($Tree | Where-Object {
+    "$_" -match "^[ ]*push button[ ]+name='Choose your photo'[ ]+states=(?<states>.*)$" -and
+      ($Matches['states'].Trim() -split ',') -contains 'enabled' -and
+      ($Matches['states'].Trim() -split ',') -contains 'showing' -and
+      ($Matches['states'].Trim() -split ',') -contains 'focusable'
+  })
+}
