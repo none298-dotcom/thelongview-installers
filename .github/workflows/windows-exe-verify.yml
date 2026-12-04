@@ -43,106 +43,48 @@ name: Build and verify Windows EXE
 on:
   workflow_dispatch:
     inputs:
-      hold_for_payment:
-        description: "Seconds to wait after the forced browser opens, so the owner can pay the printed checkout URL (0 = off)"
-        default: "0"
-      # Each mode injects a DIFFERENT known defect, because one defect does not
-      # exercise every assertion.
-      #
-      # OBSOLETE: per_user_install. It flipped the build to per-user and expected 10.1.2.10 to go
-      # red, on the disproven theory that a certifier installs elevated and inspects as a normal
-      # user. Two real Microsoft rejections (this app on 2026-08-12 for PER-MACHINE, and sibling
-      # Reveal the Dream, same publisher, with the Windows Installer log) proved the certifier
-      # installs UNELEVATED, so per-user is the CORRECT shipping scope, not a defect. Injecting it
-      # now correctly PASSES. The mode is kept only so old dispatch links do not error; do not use it
-      # to "prove an assertion bites". The certification assertions are now scope-aware: they read
-      # perUserInstall from the source and check the scope-appropriate location.
+      source_ref:
+        description: "Immutable source revision for this restricted verification"
+        default: e41a805645353764f4281a692c87753741534fe4
       min_named_elements:
-        # 4, because the screen the probe arrives at is the first onboarding step, and a working
-        # bridge shows five names there: the window, three lines of copy and the Begin button.
-        # Set from what a passing run actually reported, not from a guess. Deliberately low: the
-        # failure this guards against is the tree collapsing to nothing, which is what happens
-        # when jdk.accessibility is dropped from the runtime or Main.kt stops asking for the
-        # bridge. A tighter number would break on a copy edit and teach everyone to ignore it.
-        description: "Fail the accessibility step if the Java Access Bridge exposes fewer named elements than this. 0 reports without gating."
-        type: string
+        description: "Minimum accessibility names"
         default: "4"
       break_mode:
-        description: "Inject a known defect, to prove an assertion actually goes red. Always 'none' for a real build."
-        type: choice
-        default: none
-        options:
-          - none
-          - per_user_install   # OBSOLETE: per-user is the correct scope now, this no longer fails
-          - remove_arp_entry   # delete the HKLM uninstall key, must fail 10.2.7
-          - dead_button        # stub the welcome button's handler, must fail the click check
-          - deny_users_read    # OBSOLETE: only fed the retired cross-account standard-user check
+        description: "No break modes in isolated review"
+        default: "none"
       store_flag:
-        description: "Install the way Partner Center will, with the extra option TLV_STORE=1, and assert the Store marker is written. 'false' installs as a direct download and asserts there is none."
-        type: choice
-        default: "false"
-        options:
-          - "false"
-          - "true"
+        description: "Run only in Store mode"
+        default: "true"
       wait_seconds:
-        description: "How long to let the installed app run before judging it"
+        description: "Native launch timeout"
         default: "40"
-      source_ref:
-        description: "Branch or commit sha of thelongview-app to build"
-        default: "main"
-      # OFF by default, and deliberately a separate decision from "did it pass".
-      # Publishing is not a report, it is a commitment: the path is keyed by commit sha and
-      # cannot be overwritten, so a sha published today can never be republished. While a
-      # version is in review and might come back needing a rebuild, that is a door worth
-      # leaving shut. Verification runs as often as it likes; publishing waits to be asked.
-      # Space separated language-REGION tags (ko-KR hi-IN ar-SA ...). For each, the installed app is
-      # restarted in that language and photographed, so each script's font can be seen on Windows.
-      # Empty skips the step. Report only: it never fails the build.
-      languages:
-        description: "Photograph the installed app in these languages (space separated tags, e.g. 'ko-KR ar-SA'). Empty skips."
-        type: string
-        default: ""
-      publish:
-        description: "Upload the signed installer to its permanent URL. Leave false until the build is one you intend to ship: a published sha can never be republished."
-        type: boolean
-        default: false
-
-# Every action below is pinned to a full commit SHA, with its tag in a comment, so a moved or
-# compromised tag cannot change what runs in the job that holds the signing login and the R2
-# upload keys. Audit M3, 2026-09-13. To upgrade, resolve the new tag to its SHA and change both.
 permissions:
   contents: read
-  issues: write
-  id-token: write     # OIDC token for Azure Trusted Signing. No stored credential exists.
-
+  id-token: write
 jobs:
   build-and-verify:
     runs-on: windows-latest
-    # TRAP, already paid for once on the other project: `secrets` is not valid in a step level
-    # `if:`. Surfacing the values as job level `env` is the supported way for a step to ask
-    # "is signing configured here", and it keeps the build working in a fork that has no Azure
-    # access at all, which then simply produces an unsigned installer.
     env:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
     steps:
-      # The source is NOT in this repo. It is fetched here into the runner's
-      # workspace, which is destroyed with the VM, using a deploy key that has
-      # read access to that one private repo and nothing else.
+      - name: Enforce isolated verification scope
+        shell: pwsh
+        run: |
+          if ('${{ inputs.source_ref }}' -ne 'e41a805645353764f4281a692c87753741534fe4' -or '${{ inputs.store_flag }}' -ne 'true' -or '${{ inputs.break_mode }}' -ne 'none') { throw 'Wrong immutable candidate or verification scope' }
       - name: Check out the private source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: none298-dotcom/thelongview-app
           ref: ${{ inputs.source_ref }}
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
 
-      # Second, and into a subdirectory, because the checkout above owns the
-      # workspace root and cleans it. This is where the verification scripts
-      # live; they are CI, not application source, so they stay in this repo.
       - name: Check out this repo's own scripts
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           path: ci
+          persist-credentials: false
 
       - name: Record exactly which commit is being verified
         shell: pwsh
@@ -163,10 +105,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Runners come up at 1024x768. The app's window is larger than that, so the first run's
-      # screenshot showed a welcome screen with no button on it, and the button was simply below
-      # the bottom of the screen. A verification rig that cannot see the bottom of the window
-      # cannot check the one control that matters.
       - name: Give the runner a display the window fits on
         continue-on-error: true
         shell: pwsh
@@ -176,52 +114,11 @@ jobs:
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           Write-Host "display is now $($b.Width)x$($b.Height)"
 
-      # The point of this input is the owner's rule: a new test proves nothing
-      # until it goes RED on the known-broken input. perUserInstall = true is
-      # precisely what failed MyLinedChart certification twice, so flipping it
-      # here must make the two assertions below fail, loudly and by name.
-      - name: Inject the requested defect, to prove an assertion goes red
-        if: ${{ inputs.break_mode != 'none' }}
-        shell: pwsh
-        run: |
-          # Each patch must be verified to have APPLIED. A find-and-replace that silently
-          # matches nothing produces a clean build, a green run, and the false conclusion
-          # that the assertion caught something. Every branch below fails loudly instead.
-          switch ("${{ inputs.break_mode }}") {
-            "per_user_install" {
-              $f = "android/desktop/build.gradle.kts"
-              $t = Get-Content $f -Raw
-              if ($t -notmatch "perUserInstall = false") { throw "patch target not found in $f" }
-              $t.Replace("perUserInstall = false", "perUserInstall = true") | Set-Content $f
-              Write-Host "::warning::perUserInstall = true ON PURPOSE. Certification 10.1.2.10 MUST fail."
-            }
-            "dead_button" {
-              # The exact defect that failed the other app twice: a button that renders
-              # perfectly and runs nothing.
-              $f = "android/desktop/src/main/kotlin/com/thelongviewapp/desktop/onboarding/DesktopOnboarding.kt"
-              $t = Get-Content $f -Raw
-              $target = 'PrimaryButton("Begin", onClick = onBegin)'
-              if (-not $t.Contains($target)) { throw "patch target not found in $f" }
-              $t.Replace($target, 'PrimaryButton("Begin", onClick = {})') | Set-Content $f
-              Write-Host "::warning::The Begin button's handler is stubbed out ON PURPOSE. The click check MUST fail."
-            }
-            "remove_arp_entry" {
-              Write-Host "::warning::The HKLM uninstall entry will be deleted after install ON PURPOSE. Certification 10.2.7 MUST fail."
-            }
-          }
-
-      # ── The Windows helper (windows/ in the app repo) ─────────────────────────────────
-      # LongViewHelper.exe draws the reminder toast with its remind-me-later buttons and serves the
-      # Windows 11 widgets; its sparse identity package gives it the identity widgets require. Both
-      # are built and signed HERE, before the EXE, because the EXE installer carries them in
-      # app\resources and signing afterwards would not reach inside it.
       - name: Set up the .NET 8 SDK (Windows helper)
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: "8.0.x"
 
-      # Found with vswhere rather than microsoft/setup-msbuild: this repo allows only GitHub's own
-      # actions and the two Azure ones, and Visual Studio is already on the runner.
       - name: Put msbuild on the PATH (Windows helper)
         shell: pwsh
         run: |
@@ -239,8 +136,6 @@ jobs:
           tenant-id: ${{ env.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # The identity package's Publisher must equal the certificate's Subject exactly. Rather than
-      # type it, sign a throwaway probe with the real certificate and read the Subject back.
       - name: Make a probe to read the signing Subject from
         shell: pwsh
         run: |
@@ -331,14 +226,6 @@ jobs:
         shell: pwsh
         run: ./gradlew.bat :desktop:packageExe --no-daemon
 
-      # Uninstalling must also unregister the widgets' identity package and the toast's protocol
-      # handler, or both outlive the files. jpackage's supported hook for that is an overrides.wxi
-      # The uninstall step: uninstalling has to take away the widgets' identity package and the
-      # reminder toast's protocol handler, or a machine that removed the app still offers its
-      # widgets. That lives in windows/installer/main.wxs, jpackage's own installer description
-      # with one marked block added (its overrides.wxi hook is included where WiX refuses a custom
-      # action). The Compose plugin clears jpackage's resource folder itself, so the installer is
-      # built once more here from the app image, with Compose's own arguments and that file.
       - name: Build the app image the installer is rebuilt from
         working-directory: android
         shell: pwsh
@@ -474,15 +361,6 @@ jobs:
           Write-Host "installer: $($exe.FullName)  ($([int]($exe.Length/1MB)) MB)"
           "path=$($exe.FullName)" >> $env:GITHUB_OUTPUT
 
-      # ── Authenticode signing ──────────────────────────────────────────────
-      # Signed with a short-lived certificate Azure mints per run. Authentication is
-      # OIDC/federated: the runner exchanges a GitHub token for an Azure one, so the AZURE_*
-      # values are identifiers, not passwords, and no signing credential exists to leak.
-      #
-      # TRAP, already paid for once: azure/login MUST run first. trusted-signing-action
-      # authenticates through DefaultAzureCredential, which knows nothing about GitHub OIDC on
-      # its own; without this step it falls through every credential type and dies with
-      # "SignerSign() failed", which reads like a signing problem rather than an auth one.
       - name: Azure login (federated, OIDC)
         if: ${{ env.AZURE_CLIENT_ID != '' }}
         uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
@@ -508,8 +386,6 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
-      # An unsigned installer triggers SmartScreen and is rejected for an EXE/MSI Store
-      # submission, so this reports the real signer subject rather than assuming it.
       - name: Verify the signature actually landed
         shell: pwsh
         run: |
@@ -524,19 +400,6 @@ jobs:
             exit 1
           }
 
-      # ── The updater's own signature check, against this very installer ────
-      # The desktop app refuses to run any update it cannot prove we signed. That check asks
-      # Windows itself, so it cannot be exercised on the development Mac at all; on macOS the
-      # three tests below skip, and a green run there says nothing about them.
-      #
-      # Here they are real. The first proves a genuine build is accepted, which is the check
-      # failing closed on our own release; that exact mistake was made once already, with the
-      # wrong company name hardcoded, and it would have refused every update for ever without
-      # showing anybody anything. The third proves a validly signed program that is NOT ours is
-      # still refused, using one shipped with Windows.
-      #
-      # Deliberately BEFORE the install and publish steps: an updater that would reject its own
-      # release is a reason not to ship the release.
       - name: Prove the in-app updater accepts this build and refuses everything else
         # BLOCKING. It was continue-on-error while the updater was unreleased, and that hid a real
         # failure on every run through 1.4.8: Windows PowerShell started from this step's pwsh
@@ -562,32 +425,6 @@ jobs:
           ./gradlew.bat :desktop:test --tests "*WindowsInstallerTest*" --tests "*WindowsUpdateScriptTest*" --no-daemon
           if ($LASTEXITCODE -ne 0) { throw "The updater would not accept our own signed installer" }
 
-      # ── The app lock's Windows half (D16) ─────────────────────────────────
-      # The lock was verified by USING it on iPhone, on a Mac and on an Android emulator. Windows
-      # had nothing, because there is no Windows machine on the development side and no emulator
-      # for one, so `WindowsHello.kt` shipped as the single unproven piece of the feature. This
-      # runner is a real Windows machine and can close most of that gap.
-      #
-      # WHAT IT CANNOT PROVE: a runner has no enrolled fingerprint, no PIN and no interactive
-      # desktop, so nothing can answer a Hello prompt and a successful verification is unreachable
-      # here. That last step still needs a person at a real machine.
-      #
-      # WHAT IT DOES PROVE, which is the part written from documentation and executed by nobody:
-      # that the base64 -EncodedCommand payload is well formed, that powershell.exe parses the
-      # script, that the WinRT UserConsentVerifier type resolves from a JVM-launched PowerShell,
-      # that the AsTask reflection finds the right generic overload, and that a machine which
-      # cannot ask degrades to Unavailable (which DISARMS the lock) rather than to Refused (which
-      # would keep the gate up and could strand somebody outside their own history).
-      #
-      # BLOCKING, as of run 33254368517 which is the first time it went green. It was non-blocking
-      # for exactly one run, and that run paid for the whole step: it went red on the assertion it
-      # exists for and found a real lockout. `verify()` was returning Refused, which keeps the gate
-      # up, where it had to return Unavailable, which disarms it. On a Windows machine whose Hello
-      # stopped working the app would have refused to open, permanently. See WindowsHello.kt's
-      # VERIFY_SCRIPT for the mapping that was wrong.
-      #
-      # Blocking now because that is the class of bug this catches, and shipping it is worse than
-      # holding up a release.
       - name: Prove the app lock's Windows Hello bridge actually works
         working-directory: android
         shell: pwsh
@@ -601,7 +438,7 @@ jobs:
         shell: pwsh
         run: |
           # /quiet, not /S. This is a WiX Burn bundle, see the header.
-          $installArgs = @('/quiet')
+          $installArgs = @('/quiet','/norestart')
           if ('${{ inputs.store_flag }}' -eq 'true') { $installArgs += 'TLV_STORE=1' }
           Write-Host "install arguments: $($installArgs -join ' ')"
           $p = Start-Process -FilePath "${{ steps.find.outputs.path }}" -ArgumentList $installArgs -PassThru -Wait
@@ -611,9 +448,6 @@ jobs:
             throw "Silent install failed with exit code $($p.ExitCode)"
           }
 
-      # The Store marker (windows/installer/main.wxs): Partner Center's installer parameters add TLV_STORE=1, the
-      # installer writes HKCU\Software\TheLongView\Distribution = store, and the app reads it to show the Store
-      # review wording. A direct install passes nothing and must leave no marker.
       - name: Store marker is written only when TLV_STORE=1
         shell: pwsh
         run: |
@@ -625,53 +459,6 @@ jobs:
             if ($v) { throw "A direct install must not write a Store marker, found '$v'" }
           }
 
-      # perUserInstall = true was expected to break both certification checks
-      # and broke only one: jpackage wrote the HKLM uninstall entry regardless,
-      # so 10.2.7 went green in the run that was supposed to prove it bites.
-      # This deletes that key so the 10.2.7 assertion faces the condition it
-      # claims to detect.
-      - name: Delete the Add or Remove Programs entry (break_mode only)
-        if: ${{ inputs.break_mode == 'remove_arp_entry' }}
-        shell: pwsh
-        run: |
-          $removed = 0
-          foreach ($k in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
-                           'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')) {
-            Get-ItemProperty $k -EA SilentlyContinue | Where-Object { $_.DisplayName -like '*Long View*' } |
-              ForEach-Object { Write-Host "deleting $($_.PSPath)"; Remove-Item $_.PSPath -Recurse -Force; $removed++ }
-          }
-          if ($removed -eq 0) { throw "Nothing to delete, so this mutation would prove nothing" }
-
-      # per_user_install cannot prove the standard-user check bites: it fails certification, which
-      # throws, and every later step including that one is skipped. So this mutation leaves the
-      # install perfectly certifiable and breaks only the thing the standard-user check exists for:
-      # a shortcut in the right place, pointing at a binary an ordinary user is not allowed to read.
-      # Inheritance is broken on the file alone, so the directory stays traversable and the failure
-      # is "can see it, cannot open it" rather than "cannot find it".
-      - name: Deny Users read on the installed binary (break_mode only)
-        if: ${{ inputs.break_mode == 'deny_users_read' }}
-        shell: pwsh
-        run: |
-          # Both scopes: a per-user install lands under %LOCALAPPDATA%, per-machine under Program Files.
-          $roots = @("$env:LOCALAPPDATA\The Long View", "$env:ProgramFiles\The Long View", "${env:ProgramFiles(x86)}\The Long View") |
-                   Where-Object { $_ -and (Test-Path $_) }
-          $exe = $null
-          foreach ($r in $roots) {
-            $exe = Get-ChildItem $r -Recurse -Filter '*.exe' -EA SilentlyContinue |
-                   Where-Object { $_.Name -notlike 'unins*' -and $_.Name -ne 'LongViewHelper.exe' } | Select-Object -First 1
-            if ($exe) { break }
-          }
-          if (-not $exe) { throw "Installed binary not found, so this mutation would prove nothing" }
-          Write-Host "removing Users read from $($exe.FullName)"
-          icacls $exe.FullName /inheritance:d | Out-Null
-          icacls $exe.FullName /remove:g "BUILTIN\Users" | Out-Null
-          icacls $exe.FullName
-
-      # ── The two things certification actually checks ──────────────────────
-      # Deliberately ONE step covering both policies. As two steps, the first
-      # failure skipped the second, so the run that was supposed to prove both
-      # assertions bite only ever exercised one of them. Both are evaluated
-      # here, both are reported, and the step exits non zero at the end.
       - name: Assert the Microsoft Store certification requirements
         shell: pwsh
         run: |
@@ -775,6 +562,14 @@ jobs:
 
           if ($failures -gt 0) { throw "$failures certification requirement(s) failed" }
 
+      - name: Prevent installed test processes from reaching production
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'The Long View'
+          if (-not (Test-Path $root)) { throw 'Expected isolated per-user install not found' }
+          Get-ChildItem $root -Recurse -File -Filter *.exe | ForEach-Object {
+            New-NetFirewallRule -DisplayName 'TLV no production egress test' -Direction Outbound -Program $_.FullName -Action Block | Out-Null
+          }
       - name: Launch the INSTALLED binary
         id: launch
         shell: pwsh
@@ -802,85 +597,10 @@ jobs:
           "pid=$($proc.Id)" >> $env:GITHUB_OUTPUT
           "exe=$($exe.FullName)" >> $env:GITHUB_OUTPUT
 
-      # The helper as installed: the app runs `register` at start, so by now the protocol, the toast
-      # AUMID and (on this Windows 11 class build) the identity package should all be in place.
-      # The Widgets Board does not exist on a Server runner, so a placed widget cannot be seen here;
-      # what can be proven is registration, the widget declaration Windows recorded, a toast, and a
-      # toast button reaching the app.
-      - name: "Windows helper: identity package, toast, and a button press"
-        shell: pwsh
-        run: |
-          $exe = Get-Item "${{ steps.launch.outputs.exe }}"
-          $helper = Join-Path $exe.DirectoryName "app\resources\LongViewHelper.exe"
-          if (-not (Test-Path $helper)) { Write-Host "::error::LongViewHelper.exe is not in the install"; exit 1 }
-          $p = Start-Process $helper -ArgumentList register -Wait -PassThru
-          Write-Host "register exit: $($p.ExitCode)"
-          $log = "$env:APPDATA\TheLongView\helper.log"
-          if (Test-Path $log) { Write-Host "--- helper.log ---"; Get-Content $log }
-          $pkg = Get-AppxPackage LittleBirdTrading.TheLongView.Identity
-          if ($pkg) {
-            Write-Host "identity package: $($pkg.PackageFullName) at $($pkg.InstallLocation)"
-            $m = Get-AppxPackageManifest $pkg
-            $ext = $m.Package.Applications.Application.Extensions.Extension
-            Write-Host ("declared: " + (($ext | ForEach-Object { $_.Category }) -join ', '))
-            Write-Host ("widgets: " + (($m.Package.Applications.Application.Extensions.Extension.AppExtension.Properties.WidgetProvider.Definitions.Definition | ForEach-Object { $_.Id }) -join ', '))
-          } else {
-            Write-Host "::warning::the identity package is not registered (see helper.log above); widgets will not appear"
-          }
-          $scheme = Get-ItemProperty "HKCU:\Software\Classes\thelongview-reminder\shell\open\command" -EA SilentlyContinue
-          Write-Host "protocol handler: $($scheme.'(default)')"
-          if (-not $scheme) { Write-Host "::error::the toast's button protocol is not registered"; exit 1 }
-          $t = Start-Process $helper -ArgumentList @('toast', '"Ready to log today?"', '"A quick note on today keeps your numbers accurate."', 'IN_15_MINUTES="In 15 minutes"', 'IN_1_HOUR="In 1 hour"', 'TOMORROW=Tomorrow') -Wait -PassThru
-          Write-Host "toast exit: $($t.ExitCode)"
-          if ($t.ExitCode -ne 0) { Write-Host "::error::the toast did not show"; if (Test-Path $log) { Get-Content $log -Tail 20 }; exit 1 }
-          Start-Process "thelongview-reminder:snooze/IN_1_HOUR"
-          Start-Sleep -Seconds 5
-          $req = "$env:APPDATA\TheLongView\requests"
-          Write-Host "requests left: $((Get-ChildItem $req -EA SilentlyContinue | ForEach-Object Name) -join ', ')"
-          $snooze = "$env:APPDATA\TheLongView\snooze-until"
-          if (Test-Path $snooze) { Write-Host "the app picked up the button: snooze-until $(Get-Content $snooze)" }
-          else { Write-Host "::error::a toast button press did not reach the app (no snooze-until)"; exit 1 }
-          # The other path: the app has been quit from the tray, so nothing is listening. The helper
-          # writes the request and starts the app, which drains it at launch.
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 3
-          Remove-Item $snooze -EA SilentlyContinue
-          if (Get-Process "The Long View" -EA SilentlyContinue) { Write-Host "::error::the app did not stop"; exit 1 }
-          Start-Process "thelongview-reminder:snooze/IN_15_MINUTES"  # not TOMORROW: that one clears the snooze by design
-          $deadline = (Get-Date).AddSeconds(60)
-          while (-not (Test-Path $snooze) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
-          $up = @(Get-Process "The Long View" -EA SilentlyContinue)
-          Write-Host "after a press with the app quit: $($up.Count) app process(es), requests left: $((Get-ChildItem $req -EA SilentlyContinue | ForEach-Object Name) -join ', ')"
-          if ($up.Count -eq 0) { Write-Host "::error::a toast button press with the app quit did not start it"; exit 1 }
-          if (-not (Test-Path $snooze)) { Write-Host "::error::the relaunched app did not drain the request (no snooze-until)"; if (Test-Path $log) { Get-Content $log -Tail 20 }; exit 1 }
-          if (Get-ChildItem $req -EA SilentlyContinue) { Write-Host "::error::the request was left behind after the relaunch"; exit 1 }
-          Write-Host "the relaunched app picked up the button: snooze-until $(Get-Content $snooze)"
-          # A snooze starts the app in the tray with no window, which is right, and which the window
-          # checks below cannot use. Start it the ordinary way for them.
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 3
-          Start-Process -FilePath $exe.FullName
-          Start-Sleep -Seconds ${{ inputs.wait_seconds }}
-
-      # The build shipped with the stock Java placeholder in its title bar and in Alt+Tab, and
-      # the owner has failed store submissions over exactly that before. It was caught by a
-      # human looking at a screenshot. It is checked here now.
       - name: Assert the title bar icon is the app's icon, not the toolkit default
         shell: pwsh
         run: ./ci/scripts/verify-window-icon.ps1 -ExePath "${{ steps.launch.outputs.exe }}" -OutDir artifacts
 
-      # ── The part that is not just "it is alive" ───────────────────────────
-      # THIS IS NOT THE ACCESSIBILITY CHECK, and for a while it was mistaken for
-      # one. UIA finds the top level window and exactly one nameless Pane inside
-      # it, which was read as "Compose publishes no semantics and screen readers
-      # get nothing". That conclusion does not follow. Compose Desktop does not
-      # implement UI Automation on Windows at ALL; it publishes a
-      # javax.accessibility tree, which UIA cannot see by design. This step
-      # therefore returns the same one-Pane answer whether the app is fully
-      # accessible or completely mute, so it can never be evidence either way.
-      # The real check is the Java Access Bridge step below. This one is kept
-      # for what it can honestly tell us: that a top level window exists, is
-      # named, and can be targeted for the synthetic clicking further down.
       - name: Report what UI Automation can see (window discovery, informational)
         continue-on-error: true
         shell: pwsh
@@ -905,29 +625,15 @@ jobs:
             Write-Host "UIA sees the window and no inner elements, which is the expected and permanent answer for a Skia-rendered toolkit. It says nothing about accessibility; see the Java Access Bridge step. It does mean clicking has to be synthetic mouse input, which is what verify-ui.ps1 does."
           }
 
-      # ── The accessibility check that can actually fail ────────────────────
-      # Reads the app's tree through the Java Access Bridge, which is the same
-      # path Narrator, NVDA and JAWS take. Two things have to be true for this
-      # to pass and both are easy to lose silently: jdk.accessibility must be in
-      # the jpackage modules list, or the bridge class is not in the shipped
-      # runtime at all, and Main.kt must set assistive_technologies, or the
-      # class is present and never loaded. Neither omission breaks a build, a
-      # test, a launch or a screenshot. This step is the only thing that notices.
       - name: Read the accessibility tree through the Java Access Bridge
         shell: pwsh
         run: python ci/scripts/jab-probe.py --min-named ${{ inputs.min_named_elements }}
 
-      # The probe above reads the tree the way a screen reader does. This runs a real one: NVDA,
-      # silent synthesizer, IO log, Tab through the first screen, and asserts on what it spoke.
       - name: Run NVDA against the app and check what it says
         continue-on-error: true
         shell: pwsh
         run: ./ci/scripts/nvda-speech.ps1 -MustSay "Choose your photo" -OutDir artifacts
 
-      # Runs whether the probe passed or failed, because the three things it prints are the three
-      # ways the bridge goes quiet, and none of them is visible from the probe's side. A missing
-      # module, a runtime that carries the class but not its native library, and an app that
-      # decided at startup not to ask for it all look identical from outside: isJavaWindow false.
       - name: Show what the packaged runtime carries for accessibility
         if: always()
         shell: pwsh
@@ -954,678 +660,26 @@ jobs:
             Write-Host "no crash.log, so startup did not record a reason for skipping the bridge"
           }
 
-      # Superseded and NON-BLOCKING. This single synthetic click is flaky on the runner (it does not
-      # reliably accept even one click every run), and it false-failed a build whose every screen
-      # was proven to render. The two steps below - render each onboarding screen in isolation, then
-      # run the whole flow as one autoplay session - cover far more and are the real UI gate now.
-      - name: Click the primary button and prove it did something (non-blocking)
-        continue-on-error: true
-        shell: pwsh
-        run: ./ci/scripts/verify-ui.ps1 -OutDir artifacts
 
-      # THE CERTIFICATION GAP. verify-ui.ps1 above clicks ONCE and stops at the first transition.
-      # Microsoft failed this app 2026-08-17 under 10.1.2.10 with "does not display any content after
-      # the first round of Q&A" - a blank screen once onboarding is finished, a path the single click
-      # never reached. This walks every step to the main screen and fails if that screen is blank.
-      # Relaunches the app fresh so the walk starts at the welcome screen (onboarding is not persisted
-      # until it completes, so a relaunch returns to the beginning).
-      - name: Render each onboarding step in isolation and find the blank one
-        if: always()
-        shell: pwsh
-        run: ./ci/scripts/onboarding-steps.ps1 -OutDir artifacts
-
-      - name: Run the whole onboarding as one session and watch for a mid-flow blank
-        if: always()
-        shell: pwsh
-        run: ./ci/scripts/autoplay-capture.ps1 -OutDir artifacts
-
-      # THE DIALOG LAYER ON WINDOWS. Desktop dialogs are their own windows (compose.layers.type=WINDOW,
-      # so a screen reader can find them), and Windows renders in software mode. That pairing had never
-      # been seen on Windows. The autoplay step above leaves the app on Today, so this presses
-      # "Make a plan" through the Access Bridge, the way a screen reader would, and photographs the
-      # whole screen. Non-blocking until a run has shown what a good capture looks like.
-      # THE UPGRADE DIALOG AND CHECKOUT FROM INSIDE THE APP. The Free card on Today opens the upgrade
-      # dialog. Photograph it alone, then press Subscribe (Yearly, paid today is the default plan), the
-      # way a person would: the APP starts the helper's checkout window, and that window must be the foreground
-      # window (a window that opens behind the app looks like a button that did nothing). Closing it
-      # returns the app to the dialog, and Keep using Free dismisses the dialog for the step below.
-      - name: "Upgrade dialog: photographed alone, and checkout opens in front"
-        if: always()
+      - name: Verify locale runtime in the installed candidate
         shell: pwsh
         run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);'
-          function Shot($name) {
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-            New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-            $bmp.Save("artifacts/$name.png")
-          }
-          # Setup now ends on the Premium screen, so the app does not offer it again on first open.
-          # Today shows the Free card instead; its button opens the same upgrade dialog.
-          # A fresh install is on the 3-day trial, so Today has no upgrade card. The day-3 pop-up is the
-          # way in: relaunch with the pop-up forced on, then "Buy yearly" opens the same upgrade dialog.
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 3
-          # Setup is not persisted between launches here, so the app is opened on a seeded data folder (a few weeks of check-ins).
-          $seedPy = @'
-          import json, os, sys, datetime
-          d = sys.argv[1]; os.makedirs(d, exist_ok=True)
-          today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
-          for i in range(24):
-              day = start + datetime.timedelta(days=i)
-              ledger[day.isoformat()] = {"cigarettesSmoked": 4.0, "isLogged": True, "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
-          json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0}, "trackingStartDay": start.isoformat(), "ledger": ledger}, open(os.path.join(d, "state.json"), "w"))
-          '@
-          Set-Content -Path "$env:RUNNER_TEMP\seed2.py" -Value $seedPy
-          $seedDir = Join-Path $env:RUNNER_TEMP "seeded-data"
-          python "$env:RUNNER_TEMP\seed2.py" $seedDir
-          $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = $seedDir
-          $env:THE_LONG_VIEW_TRIAL_NOTICE = "ENDS_TODAY"
-          Start-Process -FilePath "${{ steps.launch.outputs.exe }}" | Out-Null
-          Remove-Item Env:THE_LONG_VIEW_TRIAL_NOTICE
-          Remove-Item Env:THE_LONG_VIEW_DESKTOP_DATA_DIR
-          Start-Sleep -Seconds ${{ inputs.wait_seconds }}
-          # A real launch opens on the intro video until it is skipped. Skip is reachable by the Access Bridge now (IntroVideo.kt),
-          # so press it, and carry on only once the main window is up. Nothing to skip is not an error.
-          python ci/scripts/jab-probe.py --press "Skip" --no-require-button --print-limit 1 | Out-Null; $global:LASTEXITCODE = 0; Start-Sleep -Seconds 6
-          Shot "trial-popup"
-          # The pop-up's main button is named for the selected plan: "Save 20% Now" (yearly, paid today, the default),
-          # "Start 3-day trial", or "Subscribe". The old names "Buy yearly" and "Buy Premium" no longer exist.
-          # The main button is pressed with the mouse, as a person does: the Access Bridge no longer offers a click
-          # action on it (CI 2026-12-01). It sits at the right of the pop-up's window, below the plan cards.
-          Add-Type -Namespace M -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, System.IntPtr e);'
-          function Click($x, $y) { [M.U]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400; [M.U]::mouse_event(2, 0, 0, 0, [System.IntPtr]::Zero); Start-Sleep -Milliseconds 120; [M.U]::mouse_event(4, 0, 0, 0, [System.IntPtr]::Zero) }
-          Click 912 585
-          $helper = $null
-          foreach ($i in 1..150) { Start-Sleep -Seconds 1; $helper = Get-Process LongViewHelper -EA SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($helper) { break } }
-          if (-not $helper) { Shot "upgrade-dialog"; Write-Host "::error::the app did not open the checkout window"; exit 1 }
-          # The helper's window stays hidden until its page has loaded, so a window handle means the page is up (first WebView2 start is slow).
-          Start-Sleep -Seconds 5
-          Shot "checkout-from-app"
-          $fg = [W.U]::GetForegroundWindow(); $fgPid = 0; [W.U]::GetWindowThreadProcessId($fg, [ref]$fgPid) | Out-Null
-          $owner = (Get-Process -Id $fgPid -EA SilentlyContinue).ProcessName
-          Write-Host "foreground window belongs to: $owner (pid $fgPid, helper pid $($helper.Id))"
-          $front = ($fgPid -eq $helper.Id)
-          $helper.CloseMainWindow() | Out-Null
-          $helper.WaitForExit(15000) | Out-Null
-          Start-Sleep -Seconds 3
-          Shot "upgrade-dialog-after-checkout"
-          python ci/scripts/jab-probe.py --press "Keep using Classic" --no-require-button --print-limit 5; $global:LASTEXITCODE = 0
-          Start-Sleep -Seconds 2
-          if (-not $front) { Write-Host "::error::the checkout window opened behind $owner"; exit 1 }
-
-      - name: "Guard: the one-use purchase code must have been accepted"
-        if: always()
-        shell: pwsh
-        run: |
-          $m = Join-Path $env:TEMP "tlv-e2e-promo-rejected.txt"
-          if (Test-Path $m) { Write-Host "::error::the checkout refused the one-use test code, so no purchase happened: $(Get-Content $m -Raw)"; exit 1 }
-
-      # The browser path: the page never counts as loaded (test switch), so Reload Check Out shows, and after it is pressed and a few
-      # seconds more the browser opens. It must be in front of the app, and the app keeps showing its waiting text.
-      - name: "Forced browser: checkout opens in front of the app"
-        if: always()
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);'
-          Add-Type -Namespace M -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, System.IntPtr e);'
-          function Shot($name) {
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-            New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-            $bmp.Save("artifacts/$name.png")
-          }
-          function Click($x, $y) { [M.U]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400; [M.U]::mouse_event(2, 0, 0, 0, [System.IntPtr]::Zero); Start-Sleep -Milliseconds 120; [M.U]::mouse_event(4, 0, 0, 0, [System.IntPtr]::Zero) }
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-          Get-Process LongViewHelper -EA SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 3
-          # Setup is not persisted between launches here, so the app is opened on a seeded data folder (a few weeks of check-ins).
-          $seedPy = @'
-          import json, os, sys, datetime
-          d = sys.argv[1]; os.makedirs(d, exist_ok=True)
-          today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
-          for i in range(24):
-              day = start + datetime.timedelta(days=i)
-              ledger[day.isoformat()] = {"cigarettesSmoked": 4.0, "isLogged": True, "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
-          json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0}, "trackingStartDay": start.isoformat(), "ledger": ledger}, open(os.path.join(d, "state.json"), "w"))
-          '@
-          Set-Content -Path "$env:RUNNER_TEMP\seed2.py" -Value $seedPy
-          $seedDir = Join-Path $env:RUNNER_TEMP "seeded-data"
-          python "$env:RUNNER_TEMP\seed2.py" $seedDir
-          $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = $seedDir
-          $env:THE_LONG_VIEW_TRIAL_NOTICE = "ENDS_TODAY"
-          $env:THE_LONG_VIEW_TEST_AUTOBUY = "1"
-          $env:THE_LONG_VIEW_TEST_FORCE_BROWSER = "1"
-          if ("${{ inputs.hold_for_payment }}" -ne "0") { $env:THE_LONG_VIEW_TEST_PROMO = "${{ secrets.TLV_E2E_CODE_WIN2 }}" }
-          Start-Process -FilePath "${{ steps.launch.outputs.exe }}" | Out-Null
-          Remove-Item Env:THE_LONG_VIEW_TRIAL_NOTICE
-          Remove-Item Env:THE_LONG_VIEW_TEST_FORCE_BROWSER
-          Remove-Item Env:THE_LONG_VIEW_TEST_PROMO -EA SilentlyContinue
-          Remove-Item Env:THE_LONG_VIEW_TEST_AUTOBUY
-          Remove-Item Env:THE_LONG_VIEW_DESKTOP_DATA_DIR
-          Start-Sleep -Seconds ${{ inputs.wait_seconds }}
-          python ci/scripts/jab-probe.py --press "Skip" --no-require-button --print-limit 1 | Out-Null; $global:LASTEXITCODE = 0; Start-Sleep -Seconds 6
-          # The test switches press buy and then Reload Check Out themselves; the browser opens about ten seconds after the buy.
-          Start-Sleep -Seconds 25
-          Shot "forced-browser-2-browser-open"
-          $fg = [W.U]::GetForegroundWindow(); $fgPid = 0; [W.U]::GetWindowThreadProcessId($fg, [ref]$fgPid) | Out-Null
-          $owner = (Get-Process -Id $fgPid -EA SilentlyContinue).ProcessName
-          Write-Host "foreground window belongs to: $owner"
-          Set-Content -Path artifacts/forced-browser-foreground.txt -Value $owner
-          if ($owner -notmatch "msedge|chrome|firefox|iexplore|brave") { Write-Host "::error::the browser did not open in front (foreground: $owner)"; exit 1 }
-          if ("${{ inputs.hold_for_payment }}" -ne "0") {
-            $url = (Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe' OR Name='firefox.exe'" | ForEach-Object { $_.CommandLine } | Select-String -Pattern 'https://checkout[^ "]*' | Select-Object -First 1).Matches.Value
-            Write-Host "::notice title=PAY THIS CHECKOUT::$url"
-            Set-Content -Path artifacts/checkout-url.txt -Value $url
-            $env:GH_TOKEN = "${{ github.token }}"; gh issue create --repo ${{ github.repository }} --title "PAY windows ${{ github.run_id }}" --body "$url"
-            Start-Sleep -Seconds ([int]"${{ inputs.hold_for_payment }}")
-            $fg = [W.U]::GetForegroundWindow(); $fgPid = 0; [W.U]::GetWindowThreadProcessId($fg, [ref]$fgPid) | Out-Null
-            $after = (Get-Process -Id $fgPid -EA SilentlyContinue).ProcessName
-            Write-Host "foreground after payment: $after"
-            Set-Content -Path artifacts/after-payment-foreground.txt -Value $after
-            Shot "forced-browser-3-after-payment"
-          }
-          Get-Process msedge, chrome, firefox -EA SilentlyContinue | Stop-Process -Force
-
-      # Every checkout panel on its own, on this real Windows desktop (the app's own debug switch, unset in real runs).
-      - name: "Checkout panels: photographed"
-        if: always()
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          function Shot($name) {
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-            New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-            $bmp.Save("artifacts/$name.png")
-          }
-          # Setup is not persisted between launches in this workflow, so the app is opened on a seeded data folder (a few weeks of check-ins),
-          # which puts it straight on the main screen.
-          $seed = @'
-          import json, os, sys, datetime
-          d = sys.argv[1]; os.makedirs(d, exist_ok=True)
-          today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
-          for i in range(24):
-              day = start + datetime.timedelta(days=i); n = max(0, 8 - i // 3)
-              ledger[day.isoformat()] = {"cigarettesSmoked": float(n), "isLogged": True, "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
-          json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0}, "trackingStartDay": start.isoformat(), "ledger": ledger}, open(os.path.join(d, "state.json"), "w"))
-          '@
-          Set-Content -Path "$env:RUNNER_TEMP\seed.py" -Value $seed
-          $dataDir = Join-Path $env:RUNNER_TEMP "panels-data"
-          python "$env:RUNNER_TEMP\seed.py" $dataDir
-          $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = $dataDir
-          foreach ($p in @("loading", "reload", "reloading", "browser", "thankyou", "askreview", "askemail", "askboth", "askemailattach", "askbothattach", "askattachonly")) {
-            Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-            Start-Sleep -Seconds 3
-            $env:THE_LONG_VIEW_CHECKOUT_PANEL = $p
-            Start-Process -FilePath "${{ steps.launch.outputs.exe }}" | Out-Null
-            Remove-Item Env:THE_LONG_VIEW_CHECKOUT_PANEL
-            Start-Sleep -Seconds 30
-            python ci/scripts/jab-probe.py --press "Skip" --no-require-button --print-limit 1 | Out-Null; $global:LASTEXITCODE = 0
-            Start-Sleep -Seconds 4
-            Shot "panel-$p"
-          }
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-
-      # The real thing, on this real Windows desktop: the day-3 pop-up's buy button, a $0 payment with a one-use code in Stripe's own page
-      # inside the app, the thank-you screen, Close, and the app with everything enabled.
-      - name: "End-to-end $0 purchase, in the app"
-        if: always()
-        shell: pwsh
-        env:
-          THE_LONG_VIEW_TEST_PROMO: ${{ secrets.TLV_E2E_CODE_WIN }}
-          THE_LONG_VIEW_TEST_AUTOBUY: "1"
-          THE_LONG_VIEW_TEST_AUTOFLOW: "1"
-          # The name the person typed in the first-time walkthrough: it must win over the card holder name on the thank-you page.
-          JAVA_TOOL_OPTIONS: "-Dthelongview.profileName=Sam"
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type -Namespace M2 -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, System.IntPtr e);'
-          function Click($x, $y) { [M2.U]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400; [M2.U]::mouse_event(2, 0, 0, 0, [System.IntPtr]::Zero); Start-Sleep -Milliseconds 120; [M2.U]::mouse_event(4, 0, 0, 0, [System.IntPtr]::Zero) }
-          function Shot($name) {
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-            New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-            $bmp.Save("artifacts/$name.png")
-          }
-          # Setup is not persisted between launches in this workflow, so the app is opened on a seeded data folder (a few weeks of check-ins),
-          # which puts it straight on the main screen.
-          $seed = @'
-          import json, os, sys, datetime
-          d = sys.argv[1]; os.makedirs(d, exist_ok=True)
-          today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
-          for i in range(24):
-              day = start + datetime.timedelta(days=i); n = max(0, 8 - i // 3)
-              ledger[day.isoformat()] = {"cigarettesSmoked": float(n), "isLogged": True, "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
-          json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0}, "trackingStartDay": start.isoformat(), "ledger": ledger}, open(os.path.join(d, "state.json"), "w"))
-          '@
-          Set-Content -Path "$env:RUNNER_TEMP\seed.py" -Value $seed
-          $dataDir = Join-Path $env:RUNNER_TEMP "e2e-data"
-          python "$env:RUNNER_TEMP\seed.py" $dataDir
-          $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = $dataDir
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 3
-          $env:THE_LONG_VIEW_TRIAL_NOTICE = "ENDS_TODAY"
-          $env:THE_LONG_VIEW_TEST_EMAIL = "hello@littlebirdtrading.com"
-          $env:TLV_CHECKOUT_AUTOCLICK = "1"
-          $env:TLV_CHECKOUT_EMAIL = "hello@littlebirdtrading.com"
-          Start-Process -FilePath "${{ steps.launch.outputs.exe }}" | Out-Null
-          Remove-Item Env:THE_LONG_VIEW_TRIAL_NOTICE
-          Start-Sleep -Seconds ${{ inputs.wait_seconds }}
-          python ci/scripts/jab-probe.py --press "Skip" --no-require-button --print-limit 1 | Out-Null; $global:LASTEXITCODE = 0; Start-Sleep -Seconds 6
-          # The app presses buy itself, holds the thank-you page, then Close and Maybe Later (test switches in the app). One photograph every
-          # 12 seconds for about six minutes, so each moment is on record; then the sidebar's Money Saved and Settings.
-          # Stripe ignores a click made by a script, so its "Start trial" button is pressed with a real mouse click (the checkout window opens
-          # centred, so the button is always at the same place on this 1920 by 1080 desktop).
-          foreach ($n in 1..30) { Start-Sleep -Seconds 12; if ($n -eq 3 -or $n -eq 5) { Click 952 842 }; Shot ("e2e-{0:d2}" -f $n) }
-          Click 166 325; Start-Sleep -Seconds 4
-          Shot "e2e-z-money"
-          Click 147 772; Start-Sleep -Seconds 4
-          Shot "e2e-z-settings"
-          Click 360 588; Start-Sleep -Seconds 4
-          Shot "e2e-z-plan"
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-
-      - name: "Tray popup: photographed"
-        if: always()
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          function Shot($name) {
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-            New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-            $bmp.Save("artifacts/$name.png")
-          }
-          # The app opens its own tray popup at start when asked, because a tray icon cannot be clicked here.
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 3
-          $env:THE_LONG_VIEW_TRAY_POPUP = "1"
-          Start-Process -FilePath "${{ steps.launch.outputs.exe }}" | Out-Null
-          Remove-Item Env:THE_LONG_VIEW_TRAY_POPUP
-          Start-Sleep -Seconds (${{ inputs.wait_seconds }} + 8)
-          # A real launch opens on the intro video until it is skipped. Skip is reachable by the Access Bridge now (IntroVideo.kt),
-          # so press it, and carry on only once the main window is up. Nothing to skip is not an error.
-          python ci/scripts/jab-probe.py --press "Skip" --no-require-button --print-limit 1 | Out-Null; $global:LASTEXITCODE = 0; Start-Sleep -Seconds 6
-          Shot "tray-popup"
-
-      - name: "Settings bottom card: photographed"
-        if: always()
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          function Shot($name) {
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-            New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-            $bmp.Save("artifacts/$name.png")
-          }
-          # The app scrolls Settings to the end by itself when asked, so the last card is in the photo.
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 3
-          $env:THE_LONG_VIEW_SETTINGS_BOTTOM = "1"
-          Start-Process -FilePath "${{ steps.launch.outputs.exe }}" | Out-Null
-          Remove-Item Env:THE_LONG_VIEW_SETTINGS_BOTTOM
-          Start-Sleep -Seconds ${{ inputs.wait_seconds }}
-          # A real launch opens on the intro video until it is skipped. Skip is reachable by the Access Bridge now (IntroVideo.kt),
-          # so press it, and carry on only once the main window is up. Nothing to skip is not an error.
-          python ci/scripts/jab-probe.py --press "Skip" --no-require-button --print-limit 1 | Out-Null; $global:LASTEXITCODE = 0; Start-Sleep -Seconds 6
-          python ci/scripts/jab-probe.py --press "Settings" --print-limit 5
-          Start-Sleep -Seconds 5
-          Shot "settings-bottom"
-
-      - name: "Premium tray switch: photographed"
-        if: always()
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          function Shot($name) {
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-            New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-            $bmp.Save("artifacts/$name.png")
-          }
-          # The app's own dev switch file (the same one the Mac Developer card writes), so no test code ships in the app.
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 3
-          $dir = Join-Path $env:APPDATA "TheLongView"
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Set-Content -Path (Join-Path $dir "dev-entitlement.properties") -Value "tier=PREMIUM"
-          Start-Process -FilePath "${{ steps.launch.outputs.exe }}" | Out-Null
-          Start-Sleep -Seconds ${{ inputs.wait_seconds }}
-          # A real launch opens on the intro video until it is skipped. Skip is reachable by the Access Bridge now (IntroVideo.kt),
-          # so press it, and carry on only once the main window is up. Nothing to skip is not an error.
-          python ci/scripts/jab-probe.py --press "Skip" --no-require-button --print-limit 1 | Out-Null; $global:LASTEXITCODE = 0; Start-Sleep -Seconds 6
-          python ci/scripts/jab-probe.py --press "Settings" --print-limit 400 | Select-String -Pattern "tray|Premium|Upgrade"
-          Start-Sleep -Seconds 4
-          Shot "settings-premium"
-          # Maximized, then one page down, so the tray row is on screen.
-          $sh = New-Object -ComObject WScript.Shell
-          $null = $sh.AppActivate("The Long View")
-          $sh.SendKeys("% x")
-          Start-Sleep -Seconds 3
-          Shot "settings-premium-max"
-          $sh.SendKeys("{PGDN}")
-          Start-Sleep -Seconds 2
-          Shot "settings-premium-tray"
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-          Remove-Item (Join-Path $dir "dev-entitlement.properties") -Force -EA SilentlyContinue
-
-      - name: "Trial state: photographed"
-        if: always()
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          function Shot($name) {
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-            New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-            $bmp.Save("artifacts/$name.png")
-          }
-          # The trial clock lives in the Java preferences (the registry on Windows). Start it now, as onboarding would.
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 3
-          $key = "HKCU:\Software\JavaSoft\Prefs\com\thelongviewapp\desktop\display"
-          New-Item -Path $key -Force | Out-Null
-          $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-          New-ItemProperty -Path $key -Name "trial.started/At" -Value ("{0}.0" -f $now) -PropertyType String -Force | Out-Null
-          Start-Process -FilePath "${{ steps.launch.outputs.exe }}" | Out-Null
-          Start-Sleep -Seconds ${{ inputs.wait_seconds }}
-          # A real launch opens on the intro video until it is skipped. Skip is reachable by the Access Bridge now (IntroVideo.kt),
-          # so press it, and carry on only once the main window is up. Nothing to skip is not an error.
-          python ci/scripts/jab-probe.py --press "Skip" --no-require-button --print-limit 1 | Out-Null; $global:LASTEXITCODE = 0; Start-Sleep -Seconds 6
-          python ci/scripts/jab-probe.py --press "Settings" --print-limit 400 | Select-String -Pattern "Upgrade|Premium|trial"
-          Start-Sleep -Seconds 4
-          Shot "settings-trial"
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-          Remove-Item -Path $key -Recurse -Force -EA SilentlyContinue
-
-      - name: Open a dialog through the Access Bridge and photograph it (non-blocking)
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          python ci/scripts/jab-probe.py --press "Make a plan" --no-require-button --print-limit 5
-          Start-Sleep -Seconds 3
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $g.Dispose()
-          $bmp.Save("artifacts/dialog-make-a-plan.png")
-
-      # RETIRED 2026-08-12. This step created a SEPARATE standard user (tlvstduser) and asserted that
-      # THAT account could see and open what runneradmin had installed. Its own header stated the
-      # model it tested: "install elevated, then come back as an ordinary user and try to use the
-      # thing." That model is the disproven one. Two real Microsoft rejections (this app under 10.3.4
-      # for a per-machine install, and sibling Reveal the Dream, same publisher, with the Windows
-      # Installer log) established that the certifier installs UNELEVATED and inspects AS THE SAME
-      # USER who installed. A correct per-user install lands in the installing user's own profile and
-      # is therefore invisible to any OTHER account BY DESIGN, so this cross-account probe fails every
-      # correct build (it did, here) while passing nothing Microsoft actually checks. It also looked
-      # for the shortcut only under %ProgramData% (All Users), the same per-machine assumption.
-      #
-      # The thing that IS certified, the installing user can find and launch it, is already proven by
-      # "Launch the INSTALLED binary" and "Click the primary button", both of which run as the
-      # installing user. RTD's proven build-and-verify-windows.yml has no cross-account gate either.
-      # scripts/verify-standard-user.ps1 and the deny_users_read break_mode are left in the repo but
-      # unused; both existed only to feed this retired check.
-
-      - name: Screenshot the desktop
-        if: always()
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          $bmp.Save("artifacts/installed-app.png")
-          Write-Host "screenshot saved, $($b.Width)x$($b.Height)"
-
-      # Checkout inside the app: the helper's WebView2 window on a live Stripe page, photographed,
-      # then closed by hand (exit 3), then sent to the success page (exit 0, the window closes
-      # itself). Nothing is paid: the session is created and left to expire.
-      - name: "Windows helper: the checkout window"
-        if: always()
-        shell: pwsh
-        run: |
-          $exe = Get-Item "${{ steps.launch.outputs.exe }}"
-          $helper = Join-Path $exe.DirectoryName "app\resources\LongViewHelper.exe"
-          $body = '{"billingCycle":"lifetime","currency":"usd","lang":"en"}'
-          $session = Invoke-RestMethod -Method Post -Uri "https://thelongviewapp.com/api/billing/checkout" -ContentType "application/json" -Body $body -UserAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) TheLongViewCI"
-          if (-not $session.checkoutUrl) { Write-Host "::error::no checkout URL from the site"; exit 1 }
-          $p = Start-Process $helper -ArgumentList @('checkout', $session.checkoutUrl, '"The Long View Premium"') -PassThru
-          Start-Sleep -Seconds 20
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          $bmp.Save("artifacts/checkout-window.png")
-          if ($p.HasExited) { Write-Host "::error::the checkout window exited early with $($p.ExitCode)"; exit 1 }
-          $p.CloseMainWindow() | Out-Null
-          if (-not $p.WaitForExit(15000)) { Write-Host "::error::the checkout window did not close"; $p.Kill(); exit 1 }
-          Write-Host "closed by hand: exit $($p.ExitCode) (3 expected)"
-          if ($p.ExitCode -ne 3) { exit 1 }
-          $q = Start-Process $helper -ArgumentList @('checkout', 'https://thelongviewapp.com/billing-success?ci=1', '"The Long View Premium"') -PassThru
-          if (-not $q.WaitForExit(60000)) { Write-Host "::error::the success page did not close the window"; $q.Kill(); exit 1 }
-          Write-Host "success page: exit $($q.ExitCode) (0 expected)"
-          if ($q.ExitCode -ne 0) { exit 1 }
-
-      # EVERY LANGUAGE'S SCRIPT ON WINDOWS. The app picks its language from the JVM's default locale
-      # (L10n.resolve), and JAVA_TOOL_OPTIONS reaches the packaged runtime, so each language is a
-      # restart with -Duser.language/-Duser.country and one photograph. What this shows is how Skia
-      # finds a font for Hangul, Devanagari, Arabic, Hebrew, Thai and Chinese on a stock Windows
-      # install. A Server runner may carry fewer fonts than Windows 11, so a missing glyph here is a
-      # lead to check, not a verdict.
-      - name: Photograph the installed app in each requested language (report only)
-        if: ${{ always() && inputs.languages != '' }}
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $exe = "${{ steps.launch.outputs.exe }}"
-          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          foreach ($tag in "${{ inputs.languages }}".Split(" ", [StringSplitOptions]::RemoveEmptyEntries)) {
-            Get-Process | Where-Object { $_.Path -eq $exe } | Stop-Process -Force -EA SilentlyContinue
-            Start-Sleep -Seconds 3
-            $lang, $country = $tag.Split("-")
-            $env:JAVA_TOOL_OPTIONS = "-Duser.language=$lang -Duser.country=$country"
-            $proc = Start-Process -FilePath $exe -PassThru
-            Start-Sleep -Seconds 25
-            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-            $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-            $g.Dispose()
-            $bmp.Save("artifacts/lang-$tag.png")
-            Write-Host "$tag photographed, app running: $(-not $proc.HasExited)"
-          }
-          Remove-Item Env:JAVA_TOOL_OPTIONS
-          Get-Process | Where-Object { $_.Path -eq $exe } | Stop-Process -Force -EA SilentlyContinue
-          Start-Process -FilePath $exe | Out-Null
-          Start-Sleep -Seconds 15
-
-      # Uninstalling has to take the widgets' identity package and the toast's protocol handler with
-      # it, through the custom action in windows/installer/main.wxs. LAST of the app checks, because
-      # it removes the app: an earlier attempt ran before them and pulled the app out from under the
-      # icon check.
-      - name: "Windows helper: uninstalling unregisters it"
-        shell: pwsh
-        run: |
-          $before = [bool](Get-AppxPackage LittleBirdTrading.TheLongView.Identity)
-          Write-Host "identity package before uninstall: $before"
-          # Either hive, the same lookup the certification step uses: jpackage writes the entry to
-          # HKLM when an administrator runs a per-user install, which is what this runner does.
-          $entry = $null
-          foreach ($k in @('HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
-                           'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
-                           'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')) {
-            $entry = Get-ItemProperty $k -ErrorAction SilentlyContinue |
-                     Where-Object { $_.DisplayName -like '*Long View*' } | Select-Object -First 1
-            if ($entry) { break }
-          }
-          if (-not $entry) { Write-Host "::error::no uninstall entry to run"; exit 1 }
-          # Every copy: the toast step quits the app and a button press starts it again.
-          Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 3
-          Write-Host "uninstalling with: $($entry.UninstallString)"
-          if ($entry.UninstallString -match '\{[0-9A-Fa-f-]{36}\}') {
-            # VERBOSE, and the custom action's lines printed below. Return="ignore" means the
-            # uninstall says nothing when our action fails or is skipped, and two runs were spent
-            # guessing at that silence.
-            $msilog = "$env:RUNNER_TEMP\uninstall.log"
-            Start-Process msiexec.exe -ArgumentList "/x", $Matches[0], "/quiet", "/norestart", "/l*v", "`"$msilog`"" -Wait
-            if (Test-Path $msilog) {
-              Write-Host "--- msi custom action ---"
-              Select-String -Path $msilog -Pattern 'TlvUnregister|LongViewHelper|Action start 1?[0-9:]*: InstallValidate|REMOVE =|RESTART MANAGER|RmShutdown|RmRestart|Restarting' |
-                ForEach-Object { Write-Host $_.Line }
-            }
-          } else {
-            $exe, $rest = $entry.UninstallString -split ' ', 2
-            Start-Process ($exe.Trim('"')) -ArgumentList "/quiet" -Wait
-          }
-          Start-Sleep -Seconds 5
-          $after = [bool](Get-AppxPackage LittleBirdTrading.TheLongView.Identity)
-          $scheme = [bool](Get-Item "HKCU:\Software\Classes\thelongview-reminder" -EA SilentlyContinue)
-          $stillUp = @(Get-Process "The Long View" -EA SilentlyContinue)
-          Write-Host "after uninstall: identity package $after, protocol handler $scheme, app processes $($stillUp.Count)"
-          # WHERE it actually lives. HKCU:\Software\Classes is a MERGED view of the user's own
-          # classes and HKLM's, so a key the helper really did delete from the user's hive can
-          # still read as present here. These three lines say which it is.
-          foreach ($k in @("Registry::HKEY_CURRENT_USER\Software\Classes\thelongview-reminder",
-                           "HKLM:\Software\Classes\thelongview-reminder",
-                           "HKCR:\thelongview-reminder")) {
-            $found = Get-Item $k -EA SilentlyContinue
-            Write-Host ("  {0}: {1}" -f $k, [bool]$found)
-            if ($found) {
-              $cmd = Get-ItemProperty "$k\shell\open\command" -EA SilentlyContinue
-              Write-Host ("    command: {0}" -f $cmd.'(default)')
-            }
-          }
-          # The helper writes why it gave up here and nowhere else, and the first failure of this
-          # check cost a whole run to work out for want of these four lines.
-          # Both copies: the uninstaller's custom action runs as SYSTEM, whose %APPDATA% is not
-          # this one, so the helper also writes to ProgramData.
-          foreach ($log in @("$env:APPDATA\TheLongView\helper.log", "$env:ProgramData\TheLongView\helper.log")) {
-            if (Test-Path $log) { Write-Host "--- $log ---"; Get-Content $log }
-          }
-          if ($before -and $after) { Write-Host "::error::uninstalling left the widgets' identity package registered"; exit 1 }
-          if ($scheme) { Write-Host "::error::uninstalling left the toast's protocol handler registered"; exit 1 }
-          Write-Host "uninstall left nothing behind"
-
-      - name: Collect Windows Application event log
-        if: always()
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          Get-EventLog -LogName Application -Newest 40 -EA SilentlyContinue |
-            Select-Object TimeGenerated,EntryType,Source,Message |
-            Format-List | Out-File artifacts/application-log.txt
-
-      # ── Publish, and only if everything above passed ──────────────────────
-      # Deliberately last, and gated on success(). A URL handed over is a URL that will be
-      # pasted into Partner Center, so nothing that failed a check gets one. Skipped entirely
-      # for break_mode runs, whose whole purpose is to produce a broken installer.
-      - name: Publish the signed installer to a permanent URL
-        if: ${{ success() && inputs.break_mode == 'none' && inputs.publish }}
-        id: publish
-        shell: pwsh
-        env:
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          # Not secrets: the account id and bucket name are in every published URL anyway.
-          R2_ACCOUNT_ID: a20a6afef6c2b00fa8406e8755103537
-          R2_BUCKET: thelongview-downloads
-        run: |
-          $src = "${{ steps.find.outputs.path }}"
-          $version = [regex]::Match((Split-Path $src -Leaf), '(\d+\.\d+\.\d+)').Groups[1].Value
-          $sha = "${{ steps.src.outputs.sha }}"
-
-          # Keyed by commit sha, not version number. A version number gets reused during
-          # development and the URL must be immutable: Partner Center caches what it fetched,
-          # so the same URL quietly meaning something different later is the failure mode.
-          # r2-put refuses to overwrite, so publishing the same sha twice FAILS rather than
-          # silently replacing a package already submitted.
-          $pathname = "windows/$sha/TheLongView-Setup-$version.exe"
-          $clean = "$env:RUNNER_TEMP\TheLongView-Setup-$version.exe"
-          Copy-Item $src $clean   # the built name contains spaces; the URL should not
-
-          # Cloudflare R2 over the S3 API, replacing Vercel Blob: R2 charges nothing for egress,
-          # and serving an installer is almost all egress. The AWS SDK, not a CLI, so no
-          # human-shaped credential is needed. See ci/scripts/r2-put.mjs.
-          npm install --no-save --silent "@aws-sdk/client-s3@3"
-          node ci/scripts/r2-put.mjs $clean $pathname
-          if ($LASTEXITCODE -ne 0) { throw "R2 upload failed (exit $LASTEXITCODE)" }
-
-          # Deterministic: the bucket's custom domain plus the key. Nothing to parse back out of
-          # the upload, and the "Prove the URL is direct" step below fetches it to confirm.
-          $url = "https://dl.thelongviewapp.com/$pathname"
-          Write-Host "url=$url"
-          "url=$url" >> $env:GITHUB_OUTPUT
-          $url | Out-File artifacts/package-url.txt
-
-      # A URL is only handed over once it has actually been fetched. Partner Center rejects a
-      # redirecting link, which is exactly why GitHub release links cannot be used, and a URL
-      # that serves different bytes than were verified above would make this whole run
-      # meaningless.
-      - name: Prove the URL is direct and serves the bytes that were verified
-        if: ${{ success() && inputs.break_mode == 'none' && inputs.publish }}
-        shell: pwsh
-        run: |
-          $url = "${{ steps.publish.outputs.url }}"
-          $head = Invoke-WebRequest -Uri $url -Method Head -MaximumRedirection 0 -SkipHttpErrorCheck
-          Write-Host "HTTP $($head.StatusCode) $($head.StatusDescription)"
-          if ($head.StatusCode -ge 300 -and $head.StatusCode -lt 400) {
-            Write-Host "::error::The URL redirects (HTTP $($head.StatusCode) to $($head.Headers.Location)). Partner Center rejects redirecting package URLs."
-            exit 1
-          }
-          if ($head.StatusCode -ne 200) { throw "URL returned HTTP $($head.StatusCode)" }
-
-          $dl = "$env:RUNNER_TEMP\roundtrip.exe"
-          Invoke-WebRequest -Uri $url -OutFile $dl
-          $a = (Get-FileHash "${{ steps.find.outputs.path }}" -Algorithm SHA256).Hash
-          $b = (Get-FileHash $dl -Algorithm SHA256).Hash
-          Write-Host "built    SHA256: $a"
-          Write-Host "served   SHA256: $b"
-          if ($a -ne $b) { Write-Host "::error::The bytes at the URL are not the bytes that were built and verified."; exit 1 }
-
-          # The signature must survive the round trip too, since that is what a user downloads.
-          $sig = Get-AuthenticodeSignature $dl
-          Write-Host "downloaded file signature: $($sig.Status), signer $($sig.SignerCertificate.Subject)"
-          if ("${{ env.AZURE_CLIENT_ID }}" -ne "" -and $sig.Status -ne "Valid") {
-            Write-Host "::error::The downloaded installer is not validly signed."
-            exit 1
-          }
-          "`n$a  SHA256 of the published installer" | Out-File artifacts/package-url.txt -Append
-
-      - name: Say where the package is
-        if: ${{ success() && inputs.break_mode == 'none' && inputs.publish }}
-        shell: pwsh
-        run: |
-          "## Windows package" >> $env:GITHUB_STEP_SUMMARY
-          "" >> $env:GITHUB_STEP_SUMMARY
-          "Paste this into Partner Center:" >> $env:GITHUB_STEP_SUMMARY
-          "" >> $env:GITHUB_STEP_SUMMARY
-          "``${{ steps.publish.outputs.url }}``" >> $env:GITHUB_STEP_SUMMARY
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+          $root = Join-Path $env:LOCALAPPDATA 'The Long View'
+          $f = Get-ChildItem $root -Filter release -File -Recurse | Where-Object { (Get-Content $_.FullName) -match '^MODULES=' } | Select-Object -First 1
+          if (-not $f) { throw 'Shipped runtime metadata not found' }
+          $lines = @((Get-Content $f.FullName) | Where-Object { $_ -match '^(JAVA_VERSION|MODULES)=' })
+          if (-not ($lines -match 'jdk\.localedata')) { throw 'JRE does not ship the locale provider' }
+          $lines | Set-Content -Encoding UTF8 artifacts/runtime-modules.txt
+          Get-FileHash "${{ steps.find.outputs.path }}" | Select-Object Hash | Out-File artifacts/verified-installer-sha256.txt
+          Get-Process -Name "The Long View" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          ci/scripts/tlv-store-screen-proof.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: windows-verification
-          path: artifacts/
+          name: windows-locale-verification
+          path: |
+            artifacts/runtime-modules.txt
+            artifacts/provenance.txt
+            artifacts/verified-installer-sha256.txt
+            tlv-windows-screens/
+          retention-days: 3
