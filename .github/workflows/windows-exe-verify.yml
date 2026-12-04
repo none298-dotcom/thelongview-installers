@@ -43,6 +43,14 @@ name: Build and verify Windows EXE
 on:
   workflow_dispatch:
     inputs:
+      store_locale_verification:
+        description: "The guarded Windows Store locale verification; never publishes or performs billing."
+        type: boolean
+        default: false
+      allow_live_checkout_tests:
+        description: "Explicit opt-in for live billing smoke tests; leave false for release QA."
+        type: boolean
+        default: false
       hold_for_payment:
         description: "Seconds to wait after the forced browser opens, so the owner can pay the printed checkout URL (0 = off)"
         default: "0"
@@ -126,6 +134,18 @@ jobs:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
     steps:
+      - name: Reject conflicting guarded Windows Store controls
+        if: ${{ inputs.store_locale_verification }}
+        shell: pwsh
+        env:
+          TLV_SRC: ${{ inputs.source_ref }}
+          TLV_STORE: ${{ inputs.store_flag }}
+          TLV_HOLD: ${{ inputs.hold_for_payment }}
+          TLV_BREAK: ${{ inputs.break_mode }}
+          TLV_LIVE: ${{ inputs.allow_live_checkout_tests }}
+          TLV_PUBLISH: ${{ inputs.publish }}
+        run: |
+          if ($env:TLV_SRC -ne 'e41a805645353764f4281a692c87753741534fe4' -or $env:TLV_STORE -ne 'true' -or $env:TLV_HOLD -ne '0' -or $env:TLV_BREAK -ne 'none' -or $env:TLV_LIVE -ne 'false' -or $env:TLV_PUBLISH -ne 'false') { throw 'Wrong source or unsafe option for guarded Store locale verification' }
       # The source is NOT in this repo. It is fetched here into the runner's
       # workspace, which is destroyed with the VM, using a deploy key that has
       # read access to that one private repo and nothing else.
@@ -602,6 +622,7 @@ jobs:
         run: |
           # /quiet, not /S. This is a WiX Burn bundle, see the header.
           $installArgs = @('/quiet')
+          if ('${{ inputs.store_locale_verification }}' -eq 'true') { $installArgs += '/norestart' }
           if ('${{ inputs.store_flag }}' -eq 'true') { $installArgs += 'TLV_STORE=1' }
           Write-Host "install arguments: $($installArgs -join ' ')"
           $p = Start-Process -FilePath "${{ steps.find.outputs.path }}" -ArgumentList $installArgs -PassThru -Wait
@@ -775,6 +796,15 @@ jobs:
 
           if ($failures -gt 0) { throw "$failures certification requirement(s) failed" }
 
+      - name: Block test app and helper egress in guarded Store verification
+        if: ${{ inputs.store_locale_verification }}
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'The Long View'
+          if (-not (Test-Path $root)) { throw 'Expected isolated per-user install not found' }
+          Get-ChildItem $root -Recurse -File -Filter *.exe | ForEach-Object {
+            New-NetFirewallRule -DisplayName 'TLV no production egress test' -Direction Outbound -Program $_.FullName -Action Block | Out-Null
+          }
       - name: Launch the INSTALLED binary
         id: launch
         shell: pwsh
@@ -808,6 +838,7 @@ jobs:
       # what can be proven is registration, the widget declaration Windows recorded, a toast, and a
       # toast button reaching the app.
       - name: "Windows helper: identity package, toast, and a button press"
+        if: ${{ !inputs.store_locale_verification }}
         shell: pwsh
         run: |
           $exe = Get-Item "${{ steps.launch.outputs.exe }}"
@@ -959,6 +990,7 @@ jobs:
       # was proven to render. The two steps below - render each onboarding screen in isolation, then
       # run the whole flow as one autoplay session - cover far more and are the real UI gate now.
       - name: Click the primary button and prove it did something (non-blocking)
+        if: ${{ !inputs.store_locale_verification }}
         continue-on-error: true
         shell: pwsh
         run: ./ci/scripts/verify-ui.ps1 -OutDir artifacts
@@ -970,12 +1002,12 @@ jobs:
       # Relaunches the app fresh so the walk starts at the welcome screen (onboarding is not persisted
       # until it completes, so a relaunch returns to the beginning).
       - name: Render each onboarding step in isolation and find the blank one
-        if: always()
+        if: ${{ !inputs.store_locale_verification && (always()) }}
         shell: pwsh
         run: ./ci/scripts/onboarding-steps.ps1 -OutDir artifacts
 
       - name: Run the whole onboarding as one session and watch for a mid-flow blank
-        if: always()
+        if: ${{ !inputs.store_locale_verification && (always()) }}
         shell: pwsh
         run: ./ci/scripts/autoplay-capture.ps1 -OutDir artifacts
 
@@ -990,7 +1022,7 @@ jobs:
       # window (a window that opens behind the app looks like a button that did nothing). Closing it
       # returns the app to the dialog, and Keep using Free dismisses the dialog for the step below.
       - name: "Upgrade dialog: photographed alone, and checkout opens in front"
-        if: always()
+        if: ${{ !inputs.store_locale_verification && inputs.allow_live_checkout_tests && (always()) }}
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -1057,7 +1089,7 @@ jobs:
           if (-not $front) { Write-Host "::error::the checkout window opened behind $owner"; exit 1 }
 
       - name: "Guard: the one-use purchase code must have been accepted"
-        if: always()
+        if: ${{ !inputs.store_locale_verification && inputs.allow_live_checkout_tests && (always()) }}
         shell: pwsh
         run: |
           $m = Join-Path $env:TEMP "tlv-e2e-promo-rejected.txt"
@@ -1066,7 +1098,7 @@ jobs:
       # The browser path: the page never counts as loaded (test switch), so Reload Check Out shows, and after it is pressed and a few
       # seconds more the browser opens. It must be in front of the app, and the app keeps showing its waiting text.
       - name: "Forced browser: checkout opens in front of the app"
-        if: always()
+        if: ${{ !inputs.store_locale_verification && inputs.allow_live_checkout_tests && (always()) }}
         continue-on-error: true
         shell: pwsh
         run: |
@@ -1134,7 +1166,7 @@ jobs:
 
       # Every checkout panel on its own, on this real Windows desktop (the app's own debug switch, unset in real runs).
       - name: "Checkout panels: photographed"
-        if: always()
+        if: ${{ !inputs.store_locale_verification && inputs.allow_live_checkout_tests && (always()) }}
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -1176,7 +1208,7 @@ jobs:
       # The real thing, on this real Windows desktop: the day-3 pop-up's buy button, a $0 payment with a one-use code in Stripe's own page
       # inside the app, the thank-you screen, Close, and the app with everything enabled.
       - name: "End-to-end $0 purchase, in the app"
-        if: always()
+        if: ${{ !inputs.store_locale_verification && inputs.allow_live_checkout_tests && (always()) }}
         shell: pwsh
         env:
           THE_LONG_VIEW_TEST_PROMO: ${{ secrets.TLV_E2E_CODE_WIN }}
@@ -1234,7 +1266,7 @@ jobs:
           Get-Process "The Long View" -EA SilentlyContinue | Stop-Process -Force
 
       - name: "Tray popup: photographed"
-        if: always()
+        if: ${{ !inputs.store_locale_verification && (always()) }}
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -1258,7 +1290,7 @@ jobs:
           Shot "tray-popup"
 
       - name: "Settings bottom card: photographed"
-        if: always()
+        if: ${{ !inputs.store_locale_verification && (always()) }}
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -1284,7 +1316,7 @@ jobs:
           Shot "settings-bottom"
 
       - name: "Premium tray switch: photographed"
-        if: always()
+        if: ${{ !inputs.store_locale_verification && (always()) }}
         continue-on-error: true
         shell: pwsh
         run: |
@@ -1323,7 +1355,7 @@ jobs:
           Remove-Item (Join-Path $dir "dev-entitlement.properties") -Force -EA SilentlyContinue
 
       - name: "Trial state: photographed"
-        if: always()
+        if: ${{ !inputs.store_locale_verification && inputs.allow_live_checkout_tests && (always()) }}
         continue-on-error: true
         shell: pwsh
         run: |
@@ -1354,6 +1386,7 @@ jobs:
           Remove-Item -Path $key -Recurse -Force -EA SilentlyContinue
 
       - name: Open a dialog through the Access Bridge and photograph it (non-blocking)
+        if: ${{ !inputs.store_locale_verification }}
         continue-on-error: true
         shell: pwsh
         run: |
@@ -1385,7 +1418,7 @@ jobs:
       # unused; both existed only to feed this retired check.
 
       - name: Screenshot the desktop
-        if: always()
+        if: ${{ !inputs.store_locale_verification && (always()) }}
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -1401,7 +1434,7 @@ jobs:
       # then closed by hand (exit 3), then sent to the success page (exit 0, the window closes
       # itself). Nothing is paid: the session is created and left to expire.
       - name: "Windows helper: the checkout window"
-        if: always()
+        if: ${{ !inputs.store_locale_verification && inputs.allow_live_checkout_tests && (always()) }}
         shell: pwsh
         run: |
           $exe = Get-Item "${{ steps.launch.outputs.exe }}"
@@ -1434,7 +1467,7 @@ jobs:
       # install. A Server runner may carry fewer fonts than Windows 11, so a missing glyph here is a
       # lead to check, not a verdict.
       - name: Photograph the installed app in each requested language (report only)
-        if: ${{ always() && inputs.languages != '' }}
+        if: ${{ !inputs.store_locale_verification && (always() && inputs.languages != '') }}
         continue-on-error: true
         shell: pwsh
         run: |
@@ -1466,6 +1499,7 @@ jobs:
       # it removes the app: an earlier attempt ran before them and pulled the app out from under the
       # icon check.
       - name: "Windows helper: uninstalling unregisters it"
+        if: ${{ !inputs.store_locale_verification }}
         shell: pwsh
         run: |
           $before = [bool](Get-AppxPackage LittleBirdTrading.TheLongView.Identity)
@@ -1543,7 +1577,7 @@ jobs:
       # pasted into Partner Center, so nothing that failed a check gets one. Skipped entirely
       # for break_mode runs, whose whole purpose is to produce a broken installer.
       - name: Publish the signed installer to a permanent URL
-        if: ${{ success() && inputs.break_mode == 'none' && inputs.publish }}
+        if: ${{ success() && !inputs.store_locale_verification && inputs.break_mode == 'none' && inputs.publish }}
         id: publish
         shell: pwsh
         env:
@@ -1585,7 +1619,7 @@ jobs:
       # that serves different bytes than were verified above would make this whole run
       # meaningless.
       - name: Prove the URL is direct and serves the bytes that were verified
-        if: ${{ success() && inputs.break_mode == 'none' && inputs.publish }}
+        if: ${{ success() && !inputs.store_locale_verification && inputs.break_mode == 'none' && inputs.publish }}
         shell: pwsh
         run: |
           $url = "${{ steps.publish.outputs.url }}"
@@ -1615,7 +1649,7 @@ jobs:
           "`n$a  SHA256 of the published installer" | Out-File artifacts/package-url.txt -Append
 
       - name: Say where the package is
-        if: ${{ success() && inputs.break_mode == 'none' && inputs.publish }}
+        if: ${{ success() && !inputs.store_locale_verification && inputs.break_mode == 'none' && inputs.publish }}
         shell: pwsh
         run: |
           "## Windows package" >> $env:GITHUB_STEP_SUMMARY
@@ -1624,8 +1658,160 @@ jobs:
           "" >> $env:GITHUB_STEP_SUMMARY
           "``${{ steps.publish.outputs.url }}``" >> $env:GITHUB_STEP_SUMMARY
 
+      - name: Verify the installed locale module and guarded Store screens
+        if: ${{ inputs.store_locale_verification && success() }}
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:LOCALAPPDATA 'The Long View'
+          $f = Get-ChildItem $root -Filter release -File -Recurse | Where-Object { (Get-Content $_.FullName) -match '^MODULES=' } | Select-Object -First 1
+          if (-not $f) { throw 'Shipped runtime metadata not found' }
+          $lines = @((Get-Content $f.FullName) | Where-Object { $_ -match '^(JAVA_VERSION|MODULES)=' })
+          if (-not ($lines -match 'jdk\.localedata')) { throw 'JRE lacks the required locale provider' }
+          $lines | Set-Content -Encoding utf8 artifacts/runtime-modules.txt
+          Get-Process -Name "The Long View" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "Resolution unchanged: $_" }
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
+          Add-Type @"
+          using System; using System.Runtime.InteropServices;
+          public class TLVUi {
+           [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+           [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+           [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+           [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x,int y,int w,int g,uint f);
+           [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+           [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint b,UIntPtr e);
+           [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left,Top,Right,Bottom; }
+           [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X,Y; }
+          }
+          "@
+          $out = Join-Path $PWD 'tlv-windows-screens'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $exe = Get-Item "$env:LOCALAPPDATA\The Long View\The Long View.exe"
+          New-NetFirewallRule -DisplayName 'TLV isolated view fixture' -Direction Outbound -Program $exe.FullName -Action Block | Out-Null
+          $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = Join-Path $env:RUNNER_TEMP 'tlv-fixture'
+          New-Item -ItemType Directory -Force $env:THE_LONG_VIEW_DESKTOP_DATA_DIR | Out-Null
+          function Snap([string]$prefix) {
+            $r = New-Object TLVUi+RECT; [TLVUi]::GetClientRect($script:h,[ref]$r) | Out-Null
+            $p = New-Object TLVUi+POINT; [TLVUi]::ClientToScreen($script:h,[ref]$p) | Out-Null
+            $screen = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+            if ($r.Right -lt 750 -or $r.Bottom -lt 560 -or $p.X -lt 0 -or $p.Y -lt 0 -or $p.X+$r.Right -gt $screen.Right -or $p.Y+$r.Bottom -gt $screen.Bottom) {
+              throw "Invalid client box: ($($p.X), $($p.Y)), $($r.Right)x$($r.Bottom), screen $screen"
+            }
+            $bmp = [Drawing.Bitmap]::new($r.Right,$r.Bottom)
+            $g = [Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($p.X,$p.Y,0,0,$bmp.Size)
+            $bmp.Save((Join-Path $out "$prefix.png"),[Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            $ui = [Windows.Automation.AutomationElement]::FromHandle($script:h)
+            $ui.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) |
+              ForEach-Object { $_.Current | Select-Object Name, AutomationId, ControlType, BoundingRectangle, IsOffscreen } |
+              ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $out "$prefix-uia.json")
+          }
+          function Click([int]$x,[int]$y) {
+            $p = New-Object TLVUi+POINT; $p.X=$x; $p.Y=$y
+            [TLVUi]::ClientToScreen($script:h,[ref]$p) | Out-Null
+            [TLVUi]::SetCursorPos($p.X,$p.Y) | Out-Null
+            [TLVUi]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 90
+            [TLVUi]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Seconds 2
+          }
+          $today = Get-Date
+          $ledger = @{}
+          for ($i=84; $i -ge 0; $i--) {
+            $dt=$today.AddDays(-$i)
+            $ledger[$dt.ToString('yyyy-MM-dd')]=@{ cigarettesSmoked=[Math]::Max(0,[Math]::Round(20*(1-(84-$i)/84*1.25))); pouches=[Math]::Max(2,[Math]::Round(6-4*(84-$i)/84)); isLogged=$true; loggedAtEpochMillis=([DateTimeOffset]$dt).ToUnixTimeMilliseconds() }
+          }
+          $state = @{
+           profile=@{currentAge=42;sex='female';yearsSmoking=25.0;baselineCigarettesPerDay=20.0;extras=@(@{habit='pouches';baselinePerDay=6.0;pricePerPack=12.75;unitsPerPack=20.0})}
+           ledger=$ledger; settings=@{dailyReminderTime="20:00";deadlineLocalTime="00:00";pricePerPack=12.75;cigarettesPerPack=20.0}
+           trackingStartDay=$today.AddDays(-84).ToString('yyyy-MM-dd')
+          }
+          foreach($tag in @('ar-SA','el-GR','ja-JP','cs-CZ','de-DE')) {
+            $lang,$country=$tag.Split('-')
+            $env:JAVA_TOOL_OPTIONS="-Duser.language=$lang -Duser.country=$country"
+            $state | ConvertTo-Json -Depth 12 | Set-Content -Encoding UTF8 (Join-Path $env:THE_LONG_VIEW_DESKTOP_DATA_DIR 'state.json')
+            $p=Start-Process $exe.FullName -PassThru
+            try {
+              $script:h = [IntPtr]::Zero
+              for ($i=0; $i -lt 45; $i++) {
+                Start-Sleep -Seconds 1
+                $p.Refresh()
+                $items=[Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)
+                $target=@($items | ForEach-Object { $_.Current } | Where-Object { $_.Name -match 'The Long View' -and -not $_.IsOffscreen -and $_.NativeWindowHandle -ne 0 })
+                if ($target.Count -gt 0) {
+                  $script:h=[IntPtr]$target[0].NativeWindowHandle
+                  break
+                }
+              }
+              if ($script:h -eq 0) {
+                Get-Process | Where-Object { $_.Name -match 'long view|java' } | Format-Table Name,Id,MainWindowTitle,MainWindowHandle
+                throw "No visible Long View window: $tag"
+              }
+              $bounds=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+              [TLVUi]::SetWindowPos($script:h,[IntPtr]::Zero,0,0,[Math]::Min(1160,$bounds.Width-2),[Math]::Min(805,$bounds.Height-2),0x0040) | Out-Null
+              [TLVUi]::SetForegroundWindow($script:h) | Out-Null
+              Start-Sleep -Seconds 3
+              Snap "$tag-01-today"
+              $r = New-Object TLVUi+RECT; [TLVUi]::GetClientRect($script:h,[ref]$r) | Out-Null
+              $x=55; if($lang -eq 'ar') { $x=$r.Right-55 }
+              Click $x ($r.Bottom-25)
+              Snap "$tag-settings-store-row"
+            } finally {
+              Get-Process -Name "The Long View" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2
+            }
+          }
+
+      - name: Seal signed artifact for private owner retrieval only
+        if: ${{ inputs.store_locale_verification && success() }}
+        shell: pwsh
+        run: |
+          $src = "${{ steps.find.outputs.path }}"
+          $sign = Get-AuthenticodeSignature $src
+          if ($sign.Status -ne 'Valid' -or $sign.SignerCertificate.Subject -notmatch 'O=Little Bird Trading LLC') { throw 'Refuse artifact without verified publisher signature' }
+          (Get-FileHash $src -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii artifacts/signed-store-sha256.txt
+          $openssl = Join-Path $env:ProgramFiles 'Git\usr\bin\openssl.exe'
+          if (-not (Test-Path $openssl)) { throw 'Expected OpenSSL binary not found; never publish an unsealed executable' }
+          $pub = Join-Path $env:RUNNER_TEMP 'tlv-owner-recipient.pem'
+          @'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyjF6plNY9hL1bmi3IGOR
+          7UxR0ZqRa09OU+ooRr9TrFZwfnc8EYGT/TR2Zir0vLlqDgmdHHuQztX1AxwjsnVa
+          BlVMupKih/AeudhfUbW/EfIfCpouf5BTJpKiiv6p09wGSkxVRwPOOLyLXKGnJYLt
+          fOXlgojoR/vCAExP21EOaYqoN2+dmPOGr3JbN14BPSJXy7Mdlf2MZOcDozWatEzI
+          jc14FAIiMT81TYkaVx5bu8rNw3FfxakklD5ngSTdCMW2WeyIbhZCZ9zJ2Dv+4R0G
+          XKELbIySfTa0geGgXZxmDe5BHdAPot2j9ueYMtjJmarm4/IQXdCxcsRvLbgIzbIo
+          iR75POnXguHIPS59G//AyLHRkzLqpPIue8L3evdotSRVSAcgNEB7s4YqAv054r3K
+          StBRGZYzzcKq46aVZaKufD5PWfKevkkJIZFJznUEvcAsQy74ynxWUwHnNNZXPwKn
+          kaggweaHwvOu3e6pkcmrrlPDj6UdEcsTMr97c0qoHjFLAgMBAAE=
+          -----END PUBLIC KEY-----
+          '@ | Set-Content -Encoding ascii $pub
+          try {
+            $env:TLV_ENVELOPE_KEY = (& $openssl rand -hex 32).Trim()
+            if ($LASTEXITCODE -ne 0 -or $env:TLV_ENVELOPE_KEY -notmatch '^[0-9a-f]{64}$') { throw 'Failed to create artifact key' }
+            & $openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -pass env:TLV_ENVELOPE_KEY -in $src -out artifacts/signed-store-sealed.bin
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to seal signed artifact' }
+            [IO.File]::WriteAllText((Join-Path $PWD 'tlv-key-temporary'), $env:TLV_ENVELOPE_KEY)
+            & $openssl pkeyutl -encrypt -pubin -inkey $pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -in tlv-key-temporary -out artifacts/signed-store-sealed.key
+            if ($LASTEXITCODE -ne 0) { Remove-Item artifacts/signed-store-sealed.bin -Force; throw 'Failed to protect artifact key' }
+          } finally {
+            Remove-Item Env:TLV_ENVELOPE_KEY -ErrorAction SilentlyContinue
+            Remove-Item tlv-key-temporary -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ inputs.store_locale_verification && always() }}
+        with:
+          name: windows-store-guarded
+          path: |
+            artifacts/runtime-modules.txt
+            artifacts/provenance.txt
+            artifacts/signed-store-sha256.txt
+            artifacts/signed-store-sealed.bin
+            artifacts/signed-store-sealed.key
+            tlv-windows-screens/
+          retention-days: 3
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: ${{ !inputs.store_locale_verification && always() }}
         with:
           name: windows-verification
           path: artifacts/
