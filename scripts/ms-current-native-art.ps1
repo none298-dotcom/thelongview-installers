@@ -41,6 +41,8 @@ public class TLVNativeArt {
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+ [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+ [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr z,int x,int y,int w,int g,uint f);
@@ -62,6 +64,34 @@ function Get-Client {
   $p = New-Object TLVNativeArt+POINT
   if (-not [TLVNativeArt]::GetClientRect($script:hwnd,[ref]$c) -or -not [TLVNativeArt]::ClientToScreen($script:hwnd,[ref]$p)) { throw 'No client geometry.' }
   return @{x=$p.X;y=$p.Y;w=$c.Right;h=$c.Bottom}
+}
+function Get-ArtifactViewport([hashtable]$Owner, [hashtable]$Work) {
+  # Keep the live dialog at the actual owner size if it fits. Only move/size
+  # the Windows dialog; never crop or fill the returned screenshot.
+  $w = [Math]::Min($Owner.w,$Work.w)
+  $h = [Math]::Min($Owner.h,$Work.h)
+  $x = [Math]::Max($Work.x,[Math]::Min($Owner.x,$Work.x+$Work.w-$w))
+  $y = [Math]::Max($Work.y,[Math]::Min($Owner.y,$Work.y+$Work.h-$h))
+  if ($w -lt 500 -or $h -lt 380) { throw 'Native Windows working area cannot fit a store test dialog' }
+  return @{ x=$x; y=$y; w=$w; h=$h }
+}
+function Fit-CravingDialog([IntPtr]$Owner) {
+  if ([TLVNativeArt]::GetForegroundWindow() -ne $script:hwnd) { throw 'Craving dialog is not foreground' }
+  $before = Get-Client
+  $work = [Windows.Forms.Screen]::FromHandle($Owner).WorkingArea
+  if ($script:hwnd -ne $Owner) {
+    $rootOwner = [TLVNativeArt]::GetAncestor($script:hwnd,3) # GA_ROOTOWNER
+    if ($rootOwner -ne $Owner) { throw 'Not the real owned Craving dialog of this Store window' }
+    $r = New-Object TLVNativeArt+RECT
+    if (-not [TLVNativeArt]::GetWindowRect($Owner,[ref]$r)) { throw 'Cannot measure the actual owner window' }
+    $desired = Get-ArtifactViewport @{x=$r.Left;y=$r.Top;w=$r.Right-$r.Left;h=$r.Bottom-$r.Top} @{x=$work.X;y=$work.Y;w=$work.Width;h=$work.Height}
+    if (-not [TLVNativeArt]::SetWindowPos($script:hwnd,[IntPtr]::Zero,$desired.x,$desired.y,$desired.w,$desired.h,0x0014)) { throw 'Could not fit actual Craving dialog to Windows working area' }
+    Start-Sleep -Milliseconds 700
+    Use-Window $script:hwnd
+  }
+  $after = Get-Client
+  [ordered]@{ beforeClient=$before; afterClient=$after; workArea=@{x=$work.X;y=$work.Y;w=$work.Width;h=$work.Height}; separateOwnedDialog=($script:hwnd -ne $Owner) } |
+    ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $script:dest '03-craving-geometry.json')
 }
 function Find-Label([string]$Name) {
   $out = @(& python $probe --bound-hwnd ($script:hwnd.ToInt64()) --bound-pid $script:appProcess.Id --settle-seconds 1 --rect $Name)
@@ -160,6 +190,7 @@ try {
       Save-Frame '01-today' $l.labels["I’m feeling a craving"]
       Use-Label $l.labels["I’m feeling a craving"]
       Use-Window ([TLVNativeArt]::GetForegroundWindow())
+      Fit-CravingDialog $main
       Save-Frame '03-craving' $l.labels['This usually passes in a few minutes.']
       [Windows.Forms.SendKeys]::SendWait('{ESC}')
       Start-Sleep -Milliseconds 400
