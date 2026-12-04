@@ -1163,7 +1163,7 @@ jobs:
               Get-ChildItem $keyboardEvidence -File -Filter '*.txt' | ForEach-Object { Copy-Item $_.FullName (Join-Path $evidence ('04-keyboard-tree-' + $_.Name)) }
             }
             if ($keyboardExit -ne 0 -or -not (Test-Path (Join-Path $keyboardEvidence 'PASS.txt'))) { throw 'Installed app did not prove the real keyboard Intro to Photo transition' }
-            ./ci/scripts/nvda-speech.ps1 -MustSay "Choose your photo" -OutDir $evidence -ExpectedHwnd $hwnd -ExpectedProcessId $targetPid -ExpectedExecutable $installed
+            ./ci/scripts/store-nvda-focus.ps1 -MustSay "Choose your photo" -OutDir $evidence -ExpectedHwnd $hwnd -ExpectedProcessId $targetPid -ExpectedExecutable $installed
           } finally {
             $nvdaLog = Join-Path $evidence 'nvda.log'
             if (Test-Path $nvdaLog) {
