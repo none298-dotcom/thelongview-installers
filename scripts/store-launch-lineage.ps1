@@ -1,0 +1,50 @@
+# Guarded Store certification fixture only: verify the UI window's native process
+# belongs to this exact installed launch even when jpackage uses a second process.
+function Select-TlvInstalledWindow {
+  param(
+    [Parameter(Mandatory)][object[]]$ExactProcesses,
+    [Parameter(Mandatory)][object[]]$Relations,
+    [Parameter(Mandatory)][int]$LaunchId
+  )
+  if ($LaunchId -le 0 -or $ExactProcesses.Count -eq 0) { throw 'No recorded native launch to bind' }
+  $relationsById = @{}
+  foreach ($entry in $Relations) { $relationsById[[int]$entry.ProcessId] = [int]$entry.ParentProcessId }
+  $exactById = @{}
+  foreach ($entry in $ExactProcesses) { $exactById[[int]$entry.Id] = $true }
+  if (-not $exactById.ContainsKey($LaunchId)) { throw 'The recorded native launch PID is not an exact installed process' }
+  foreach ($entry in $ExactProcesses) {
+    $cursor = [int]$entry.Id
+    $seen = @{}
+    while ($cursor -ne $LaunchId) {
+      if ($seen.ContainsKey($cursor) -or -not $relationsById.ContainsKey($cursor)) { throw 'Unexpected process lineage at installed path' }
+      $seen[$cursor] = $true
+      $cursor = $relationsById[$cursor]
+      if ($cursor -le 0 -or -not $exactById.ContainsKey($cursor)) { throw 'A second installed instance is outside the recorded launch' }
+    }
+  }
+  $visible = @($ExactProcesses | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })
+  if ($visible.Count -ne 1) { throw "Expected one installed window for the recorded launch; found $($visible.Count)" }
+  return $visible[0]
+}
+
+function Get-TlvExactProcesses {
+  param([Parameter(Mandatory)][string]$InstalledExe)
+  Get-Process -Name 'The Long View' -ErrorAction SilentlyContinue | Where-Object {
+    $_.Path -and [IO.Path]::GetFullPath($_.Path) -ieq $InstalledExe
+  }
+}
+
+function Get-TlvLaunchSnapshot {
+  param([Parameter(Mandatory)][string]$InstalledExe,[Parameter(Mandatory)][int]$LaunchId)
+  $owned = @(Get-TlvExactProcesses $InstalledExe)
+  # Restrict the CIM query to the expected image, never enumerate unrelated user processes.
+  $relations = @(Get-CimInstance Win32_Process -Filter "Name='The Long View.exe'" -ErrorAction Stop)
+  $rows = @($owned | ForEach-Object {
+    $entry = $_
+    $reported = @($relations | Where-Object { $_.ProcessId -eq $entry.Id })
+    [pscustomobject]@{ Id = $entry.Id; ParentProcessId = ($reported | Select-Object -First 1 -ExpandProperty ParentProcessId); Window = $entry.MainWindowHandle }
+  })
+  Write-Host ("Exact installed launch {0}: {1}" -f $LaunchId, ($rows | ConvertTo-Json -Compress))
+  $window = Select-TlvInstalledWindow -ExactProcesses $owned -Relations $relations -LaunchId $LaunchId
+  [pscustomobject]@{ Window = $window; Processes = $owned }
+}

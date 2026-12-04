@@ -955,6 +955,7 @@ jobs:
         shell: pwsh
         env:
           TLV_INSTALLED_EXE: ${{ steps.launch.outputs.exe }}
+          TLV_PREVIOUS_LAUNCH_ID: ${{ steps.launch.outputs.pid }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
           $evidence = Join-Path $PWD 'artifacts/bound-access'
@@ -1102,12 +1103,21 @@ jobs:
             # Windows can actually exercise the intro/Skip keyboard path without network access.
             $clip = Get-Item -LiteralPath './ci/scripts/fixtures/intro-keyboard-neutral.mp4'
             if ((Get-FileHash -LiteralPath $clip.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'fe4a72db1d43729cafdb3fead618f00cadc0fd87d2501826c3385e5db3c9904b') { throw 'Wrong synthetic keyboard test media' }
-            $owned = @(Get-Process -Name 'The Long View' -ErrorAction Stop | Where-Object { $_.Path -and [IO.Path]::GetFullPath($_.Path) -ieq $installed })
-            if ($owned.Count -ne 1) { throw 'Expected exactly one installed process before relaunch' }
+            . ./ci/scripts/store-launch-lineage.ps1
+            if ($env:TLV_PREVIOUS_LAUNCH_ID -notmatch '^[1-9][0-9]*$') { throw 'Missing recorded native launch PID' }
+            $previous = Get-TlvLaunchSnapshot $installed ([int]$env:TLV_PREVIOUS_LAUNCH_ID)
             $oldJava = $env:JAVA_TOOL_OPTIONS
             $oldData = $env:THE_LONG_VIEW_DESKTOP_DATA_DIR
-            Stop-Process -Id $owned[0].Id -Force
-            Wait-Process -Id $owned[0].Id -Timeout 15 -ErrorAction SilentlyContinue
+            # Stop only the recorded local QA instance and its exact-path child launchers.
+            $oldIds = @($previous.Processes | Select-Object -ExpandProperty Id)
+            foreach ($oldProcess in $previous.Processes) {
+              $stillOwned = Get-Process -Id $oldProcess.Id -ErrorAction SilentlyContinue
+              if (-not $stillOwned) { continue }
+              if (-not $stillOwned.Path -or $stillOwned.StartTime -ne $oldProcess.StartTime -or [IO.Path]::GetFullPath($stillOwned.Path) -ine $installed) { throw 'Prior launch PID identity changed' }
+              Stop-Process -Id $stillOwned.Id -Force -ErrorAction Stop
+            }
+            Wait-Process -Id $oldIds -Timeout 15 -ErrorAction SilentlyContinue
+            if (@(Get-TlvExactProcesses $installed).Count -ne 0) { throw 'Prior installed launch did not fully stop' }
             $testData = Join-Path $env:RUNNER_TEMP ('tlv-keyboard-' + [Guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $testData | Out-Null
             try {
@@ -1117,21 +1127,17 @@ jobs:
               for ($i=0; $i -lt 40; $i++) {
                 $fresh.Refresh()
                 if ($fresh.HasExited) { throw 'Fresh installed process exited before intro verification' }
-                if ($fresh.MainWindowHandle -ne [IntPtr]::Zero) { break }
+                if (@(Get-TlvExactProcesses $installed | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }).Count -ge 1) { break }
                 Start-Sleep -Milliseconds 250
               }
-              if ($fresh.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Fresh fixture launch has no installed window' }
             } finally {
               $env:JAVA_TOOL_OPTIONS = $oldJava
               $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = $oldData
             }
-            $target = @(Get-Process -Name 'The Long View' -ErrorAction Stop | Where-Object {
-              $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.Path -and [IO.Path]::GetFullPath($_.Path) -ieq $installed
-            })
+            $target = (Get-TlvLaunchSnapshot $installed $fresh.Id).Window
             $target | Select-Object Id,Path,MainWindowHandle | Format-List
-            if ($target.Count -ne 1) { throw 'Expected one visible installed executable window, not a title-based fallback' }
-            [long]$hwnd = $target[0].MainWindowHandle
-            $targetPid = $target[0].Id
+            [long]$hwnd = $target.MainWindowHandle
+            $targetPid = $target.Id
             Add-Type @"
             using System;
             using System.Runtime.InteropServices;
