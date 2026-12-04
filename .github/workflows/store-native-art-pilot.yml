@@ -1,0 +1,100 @@
+name: Capture exact installed Microsoft Store scenes
+on:
+  workflow_dispatch:
+    inputs:
+      package_sha256:
+        description: SHA-256 of the sealed, verified Store installer
+        required: true
+        type: string
+      batch:
+        description: Pilot only, English German and Arabic
+        default: pilot
+        type: choice
+        options: [pilot]
+permissions:
+  contents: read
+jobs:
+  capture-windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Read exact authorized app source for offline seed data only
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: none298-dotcom/thelongview-app
+          ref: b2cbae4f6a77479a28986f2347c7819148c226b6
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+          path: source
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: ci
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Bind exact Store package and render approved synthetic profile
+        shell: pwsh
+        env:
+          VERIFIED_SHA: ${{ inputs.package_sha256 }}
+          ART_BATCH: ${{ inputs.batch }}
+          TLV_DISPOSABLE_SCREENSHOT_USER: verified-disposable
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = 'b2cbae4f6a77479a28986f2347c7819148c226b6'
+          if ((git -C source rev-parse HEAD) -ne $src -or $env:VERIFIED_SHA -cne '497801499a03b33f3a98d01081cf12101d3937718f15cca31a36159c9807f4f7') { throw 'Expected exact source and digest' }
+          if ($env:ART_BATCH -cne 'pilot') { throw 'Invalid locale batch' }
+          $exe = Join-Path $env:RUNNER_TEMP 'TheLongView-Setup-1.4.32.exe'
+          $url = "https://dl.thelongviewapp.com/windows/$src/TheLongView-Setup-1.4.32.exe"
+          Invoke-WebRequest -Uri $url -MaximumRedirection 0 -OutFile $exe
+          if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:VERIFIED_SHA) { throw 'Host did not serve the approved exact signed EXE' }
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host 'Check will use actual display bounds' }
+          $seeds = Join-Path $env:RUNNER_TEMP 'demo-seed'
+          $anchors = Join-Path $env:RUNNER_TEMP 'ms-native-anchors.json'
+          & python ci/scripts/ms-current-native-anchors.py source $src $anchors
+          if ($LASTEXITCODE -ne 0) { throw 'Could not obtain exact app locale anchors' }
+          & python ci/scripts/ms-native-generate-seeds.py source $anchors $seeds
+          if ($LASTEXITCODE -ne 0) { throw 'Could not construct the approved synthetic state' }
+          $out = Join-Path $env:RUNNER_TEMP 'sealed-ms-art-source'
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
+          [ordered]@{ source=$src; sha256=$env:VERIFIED_SHA; batch=$env:ART_BATCH; run=$env:GITHUB_RUN_ID; purpose='native capture; App Lock separate' } |
+            ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $out 'capture-provenance.json')
+          $args = @{ Installer=$exe; Sha256=$env:VERIFIED_SHA; SourceSha=$src; SeedRoot=$seeds; AnchorFile=$anchors; Output=$out }
+          $args.Only = @('en-us','de-de','ar-sa')
+          & ci/scripts/ms-current-native-art.ps1 @args
+      - name: Encrypt diagnostic and raw artwork before any artifact upload
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $d = Join-Path $env:RUNNER_TEMP 'sealed-ms-art-source'
+          if (-not (Test-Path -LiteralPath (Join-Path $d 'capture-provenance.json'))) { Write-Host 'No captures to seal'; exit 0 }
+          $openssl = Join-Path $env:ProgramFiles 'Git\usr\bin\openssl.exe'
+          if (-not (Test-Path -LiteralPath $openssl)) { throw 'OpenSSL not present; never upload raw images' }
+          $zip = Join-Path $env:RUNNER_TEMP 'qa-raw.zip'
+          $keyfile = Join-Path $env:RUNNER_TEMP 'qa-key'
+          $sealed = Join-Path $PWD 'sealed'
+          New-Item -ItemType Directory -Path $sealed -Force | Out-Null
+          try {
+            Compress-Archive -Path "$d/*" -DestinationPath $zip -Force
+            $env:TLV_ENVELOPE_KEY = (& $openssl rand -hex 32).Trim()
+            if ($LASTEXITCODE -ne 0 -or $env:TLV_ENVELOPE_KEY -cnotmatch '^[a-f0-9]{64}$') { throw 'Could not generate archive key' }
+            & $openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -pass env:TLV_ENVELOPE_KEY -in $zip -out "$sealed/art.bin"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not seal the archive' }
+            [IO.File]::WriteAllText($keyfile,$env:TLV_ENVELOPE_KEY)
+            & $openssl pkeyutl -encrypt -pubin -inkey ci/scripts/fixtures/store-qa-recipient-public.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -in $keyfile -out "$sealed/art.key"
+            if ($LASTEXITCODE -ne 0) { Remove-Item "$sealed/art.bin" -Force; throw 'Could not protect the archive key' }
+          } finally {
+            Remove-Item Env:TLV_ENVELOPE_KEY -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $zip,$keyfile -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sealed-store-art
+          path: |
+            sealed/art.bin
+            sealed/art.key
+          retention-days: 7
+          if-no-files-found: ignore
