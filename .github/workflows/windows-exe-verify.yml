@@ -1097,6 +1097,34 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Could not apply versioned probe to disposable runner' }
             if (-not $env:TLV_INSTALLED_EXE -or -not (Test-Path $env:TLV_INSTALLED_EXE)) { throw 'No certified installed exe' }
             $installed = [IO.Path]::GetFullPath($env:TLV_INSTALLED_EXE)
+            # The ordinary offline launch above already verifies fallback to accessible Photo.
+            # Relaunch the *same installed bytes* with the existing local-video test seam so
+            # Windows can actually exercise the intro/Skip keyboard path without network access.
+            $clip = Get-Item -LiteralPath './ci/scripts/fixtures/intro-keyboard-neutral.mp4'
+            if ((Get-FileHash -LiteralPath $clip.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'fe4a72db1d43729cafdb3fead618f00cadc0fd87d2501826c3385e5db3c9904b') { throw 'Wrong synthetic keyboard test media' }
+            $owned = @(Get-Process -Name 'The Long View' -ErrorAction Stop | Where-Object { $_.Path -and [IO.Path]::GetFullPath($_.Path) -ieq $installed })
+            if ($owned.Count -ne 1) { throw 'Expected exactly one installed process before relaunch' }
+            $oldJava = $env:JAVA_TOOL_OPTIONS
+            $oldData = $env:THE_LONG_VIEW_DESKTOP_DATA_DIR
+            Stop-Process -Id $owned[0].Id -Force
+            Wait-Process -Id $owned[0].Id -Timeout 15 -ErrorAction SilentlyContinue
+            $testData = Join-Path $env:RUNNER_TEMP ('tlv-keyboard-' + [Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $testData | Out-Null
+            try {
+              $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = $testData
+              $env:JAVA_TOOL_OPTIONS = ('-Duser.language=en -Duser.country=US "-Dthelongview.testIntroVideo={0}"' -f $clip.FullName)
+              $fresh = Start-Process -FilePath $installed -PassThru
+              for ($i=0; $i -lt 40; $i++) {
+                $fresh.Refresh()
+                if ($fresh.HasExited) { throw 'Fresh installed process exited before intro verification' }
+                if ($fresh.MainWindowHandle -ne [IntPtr]::Zero) { break }
+                Start-Sleep -Milliseconds 250
+              }
+              if ($fresh.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Fresh fixture launch has no installed window' }
+            } finally {
+              $env:JAVA_TOOL_OPTIONS = $oldJava
+              $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = $oldData
+            }
             $target = @(Get-Process -Name 'The Long View' -ErrorAction Stop | Where-Object {
               $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.Path -and [IO.Path]::GetFullPath($_.Path) -ieq $installed
             })
