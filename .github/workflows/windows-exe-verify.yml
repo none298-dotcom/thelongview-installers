@@ -1168,10 +1168,21 @@ jobs:
             Start-Sleep -Milliseconds 500
             if ([long][TLVBoundForeground]::GetForegroundWindow() -ne $hwnd) { throw 'Runner did not foreground the exact installed window' }
             $bound = @('--hwnd', "$hwnd", '--pid', "$targetPid", '--settle-seconds', '1')
-            $before = python ci/scripts/jab-probe.py @bound --min-named 4 2>&1
-            $beforeStatus = $LASTEXITCODE
+            # A jpackage window can appear before the Swing/JavaFX accessibility
+            # children do. Wait briefly for actual English Intro, not merely a title.
+            $ready = $false
+            $introClock = [Diagnostics.Stopwatch]::StartNew()
+            for ($i = 1; $i -le 8 -and $introClock.Elapsed.TotalSeconds -lt 24; $i++) {
+              $same = Get-Process -Id $targetPid -ErrorAction Stop
+              if ($same.StartTime -ne $target.StartTime -or -not $same.Path -or [IO.Path]::GetFullPath($same.Path) -ine $installed -or [long]$same.MainWindowHandle -ne $hwnd -or [long][TLVBoundForeground]::GetForegroundWindow() -ne $hwnd) { throw 'Intro readiness lost exact installed process or foreground window' }
+              $before = @(& python -X utf8 ci/scripts/jab-probe.py @bound --min-named 4 2>&1)
+              $beforeStatus = $LASTEXITCODE
+              $before | Set-Content -Encoding utf8 (Join-Path $evidence ('01-intro-ready-tree-{0:D2}.txt' -f $i))
+              if ($beforeStatus -eq 0 -and (Test-TlvIntroReadyTree $before)) { $ready = $true; break }
+              if ($i -lt 8 -and $introClock.Elapsed.TotalSeconds -lt 24) { Start-Sleep -Seconds 1 }
+            }
             $before | Set-Content -Encoding utf8 (Join-Path $evidence '01-before-tree.txt')
-            if ($beforeStatus -ne 0 -or -not ($before | Select-String -SimpleMatch "name='Introduction video'") -or -not ($before | Select-String -SimpleMatch "name='Skip'")) { throw 'Expected the accessible English introduction with its Skip button' }
+            if (-not $ready) { throw 'The bound English introduction never exposed its enabled Skip button during the bounded readiness check' }
             # Use the real keyboard on the exact signed installed app. A JAB
             # action acknowledgement does not establish that its UI transitioned.
             $keyboardEvidence = Join-Path $evidence 'keyboard'

@@ -77,3 +77,15 @@ function Test-TlvOfflinePhotoTree {
       ($Matches['states'].Trim() -split ',') -contains 'focusable'
   })
 }
+
+function Test-TlvIntroReadyTree {
+  param([Parameter(Mandatory)][object[]]$Tree)
+  if ($Tree | Select-String -SimpleMatch "name='Choose your photo'") { return $false }
+  if (-not ($Tree | Select-String -Pattern "^[ ]*\S.*[ ]+name='Introduction video'[ ]+states=")) { return $false }
+  return [bool]($Tree | Where-Object {
+    "$_" -match "^[ ]*push button[ ]+name='Skip'[ ]+states=(?<states>.*)$" -and
+      ($Matches['states'].Trim() -split ',') -contains 'enabled' -and
+      ($Matches['states'].Trim() -split ',') -contains 'showing' -and
+      ($Matches['states'].Trim() -split ',') -contains 'focusable'
+  })
+}
