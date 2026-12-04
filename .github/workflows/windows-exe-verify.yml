@@ -145,7 +145,7 @@ jobs:
           TLV_LIVE: ${{ inputs.allow_live_checkout_tests }}
           TLV_PUBLISH: ${{ inputs.publish }}
         run: |
-          if ($env:TLV_SRC -ne '29928194b3e6100933c49dc2ce22cf0958518d93' -or $env:TLV_STORE -ne 'true' -or $env:TLV_HOLD -ne '0' -or $env:TLV_BREAK -ne 'none' -or $env:TLV_LIVE -ne 'false' -or $env:TLV_PUBLISH -ne 'false') { throw 'Wrong source or unsafe option for guarded Store locale verification' }
+          if ($env:TLV_SRC -ne '8ba4071b4de87364f6d023301da662b6fc55b080' -or $env:TLV_STORE -ne 'true' -or $env:TLV_HOLD -ne '0' -or $env:TLV_BREAK -ne 'none' -or $env:TLV_LIVE -ne 'false' -or $env:TLV_PUBLISH -ne 'false') { throw 'Wrong source or unsafe option for guarded Store locale verification' }
       # The source is NOT in this repo. It is fetched here into the runner's
       # workspace, which is destroyed with the VM, using a deploy key that has
       # read access to that one private repo and nothing else.
