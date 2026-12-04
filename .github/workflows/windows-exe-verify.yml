@@ -145,7 +145,7 @@ jobs:
           TLV_LIVE: ${{ inputs.allow_live_checkout_tests }}
           TLV_PUBLISH: ${{ inputs.publish }}
         run: |
-          if ($env:TLV_SRC -ne 'e41a805645353764f4281a692c87753741534fe4' -or $env:TLV_STORE -ne 'true' -or $env:TLV_HOLD -ne '0' -or $env:TLV_BREAK -ne 'none' -or $env:TLV_LIVE -ne 'false' -or $env:TLV_PUBLISH -ne 'false') { throw 'Wrong source or unsafe option for guarded Store locale verification' }
+          if ($env:TLV_SRC -ne '29928194b3e6100933c49dc2ce22cf0958518d93' -or $env:TLV_STORE -ne 'true' -or $env:TLV_HOLD -ne '0' -or $env:TLV_BREAK -ne 'none' -or $env:TLV_LIVE -ne 'false' -or $env:TLV_PUBLISH -ne 'false') { throw 'Wrong source or unsafe option for guarded Store locale verification' }
       # The source is NOT in this repo. It is fetched here into the runner's
       # workspace, which is destroyed with the VM, using a deploy key that has
       # read access to that one private repo and nothing else.
@@ -950,7 +950,19 @@ jobs:
 
       # The probe above reads the tree the way a screen reader does. This runs a real one: NVDA,
       # silent synthesizer, IO log, Tab through the first screen, and asserts on what it spoke.
+      - name: Verify guarded Windows onboarding through Access Bridge and NVDA
+        if: ${{ inputs.store_locale_verification }}
+        shell: pwsh
+        run: |
+          python ci/scripts/jab-probe.py --press Skip
+          if ($LASTEXITCODE -ne 0) { throw 'Could not leave the accessible introduction' }
+          $tree = python ci/scripts/jab-probe.py --min-named 2
+          if ($LASTEXITCODE -ne 0 -or -not ($tree | Select-String -SimpleMatch 'Choose your photo')) { throw 'Choose your photo not present in the actual accessibility tree' }
+          $tree | Set-Content -Encoding utf8 artifacts/nvda-exact-target-tree.txt
+          ./ci/scripts/nvda-speech.ps1 -MustSay "Choose your photo" -OutDir artifacts
+
       - name: Run NVDA against the app and check what it says
+        if: ${{ !inputs.store_locale_verification }}
         continue-on-error: true
         shell: pwsh
         run: ./ci/scripts/nvda-speech.ps1 -MustSay "Choose your photo" -OutDir artifacts
@@ -1689,8 +1701,10 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           $exe = Get-Item "$env:LOCALAPPDATA\The Long View\The Long View.exe"
           New-NetFirewallRule -DisplayName 'TLV isolated view fixture' -Direction Outbound -Program $exe.FullName -Action Block | Out-Null
-          $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = Join-Path $env:RUNNER_TEMP 'tlv-fixture'
-          New-Item -ItemType Directory -Force $env:THE_LONG_VIEW_DESKTOP_DATA_DIR | Out-Null
+          # A seeded existing user is not a fresh onboarding survey; suppress only the already-shown offer.
+          $pref = 'HKCU:\Software\JavaSoft\Prefs\com\thelongviewapp\desktop\display'
+          New-Item -Path $pref -Force | Out-Null
+          New-ItemProperty -Path $pref -Name 'first/Offer.shown' -Value 'true' -PropertyType String -Force | Out-Null
           function Snap([string]$prefix) {
             $r = New-Object TLVUi+RECT; [TLVUi]::GetClientRect($script:h,[ref]$r) | Out-Null
             $p = New-Object TLVUi+POINT; [TLVUi]::ClientToScreen($script:h,[ref]$p) | Out-Null
@@ -1726,9 +1740,39 @@ jobs:
            ledger=$ledger; settings=@{dailyReminderTime="20:00";deadlineLocalTime="00:00";pricePerPack=12.75;cigarettesPerPack=20.0}
            trackingStartDay=$today.AddDays(-84).ToString('yyyy-MM-dd')
           }
-          foreach($tag in @('ar-SA','el-GR','ja-JP','cs-CZ','de-DE')) {
+          $localeIds = [ordered]@{
+            'en-US' = 'en'
+            'ar-SA' = 'ar'
+            'cs-CZ' = 'cs'
+            'de-DE' = 'de'
+            'el-GR' = 'el'
+            'es-ES' = 'es'
+            'es-MX' = 'es-MX'
+            'fr-FR' = 'fr'
+            'he-IL' = 'he'
+            'hi-IN' = 'hi'
+            'id-ID' = 'id'
+            'it-IT' = 'it'
+            'ja-JP' = 'ja'
+            'ko-KR' = 'ko'
+            'nl-NL' = 'nl'
+            'pl-PL' = 'pl'
+            'pt-BR' = 'pt-BR'
+            'ru-RU' = 'ru'
+            'sv-SE' = 'sv'
+            'th-TH' = 'th'
+            'tr-TR' = 'tr'
+            'uk-UA' = 'uk'
+            'vi-VN' = 'vi'
+            'zh-CN' = 'zh-Hans'
+            'zh-TW' = 'zh-Hant'
+          }
+          foreach($tag in $localeIds.Keys) {
             $lang,$country=$tag.Split('-')
             $env:JAVA_TOOL_OPTIONS="-Duser.language=$lang -Duser.country=$country"
+            $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = Join-Path $env:RUNNER_TEMP "tlv-fixture-$tag"
+            New-Item -ItemType Directory -Force $env:THE_LONG_VIEW_DESKTOP_DATA_DIR | Out-Null
+            $state.settings.currencyCode = switch($tag) { 'ar-SA' { 'SAR' } 'ja-JP' { 'JPY' } 'cs-CZ' { 'CZK' } default { 'EUR' } }
             $state | ConvertTo-Json -Depth 12 | Set-Content -Encoding UTF8 (Join-Path $env:THE_LONG_VIEW_DESKTOP_DATA_DIR 'state.json')
             $p=Start-Process $exe.FullName -PassThru
             try {
@@ -1751,10 +1795,30 @@ jobs:
               [TLVUi]::SetWindowPos($script:h,[IntPtr]::Zero,0,0,[Math]::Min(1160,$bounds.Width-2),[Math]::Min(805,$bounds.Height-2),0x0040) | Out-Null
               [TLVUi]::SetForegroundWindow($script:h) | Out-Null
               Start-Sleep -Seconds 3
+              $catalog = "android/format/src/main/resources/i18n/$($localeIds[$tag]).txt"
+              $labels = @{}
+              Get-Content -Encoding utf8 $catalog | Where-Object { $_ -match '^(Today|Settings)	' } | ForEach-Object {
+                $k, $v = $_ -split "`t", 2; $labels[$k] = $v
+              }
+              if (-not $labels['Today'] -or -not $labels['Settings'] -or ($tag -ne 'en-US' -and $labels['Today'] -eq 'Today')) { throw "Missing localized proof labels for $tag" }
+              $todayExpected = $labels['Today']
+              $settingExpected = $labels['Settings']
+              $tree = python ci/scripts/jab-probe.py --min-named 4
+              if ($LASTEXITCODE -ne 0 -or -not ($tree | Select-String -SimpleMatch "name='$todayExpected'")) { throw "Not actual localized Today screen: $tag" }
+              $tree | Set-Content -Encoding utf8 (Join-Path $out "$tag-01-today-jab.txt")
               Snap "$tag-01-today"
+              if ($tag -eq 'de-DE') {
+                [TLVUi]::SetWindowPos($script:h,[IntPtr]::Zero,0,0,780,[Math]::Min(805,$bounds.Height-2),0x0040) | Out-Null
+                Start-Sleep -Seconds 1
+                Snap "$tag-today-narrow"
+                [TLVUi]::SetWindowPos($script:h,[IntPtr]::Zero,0,0,[Math]::Min(1160,$bounds.Width-2),[Math]::Min(805,$bounds.Height-2),0x0040) | Out-Null
+              }
               $r = New-Object TLVUi+RECT; [TLVUi]::GetClientRect($script:h,[ref]$r) | Out-Null
-              $x=55; if($lang -eq 'ar') { $x=$r.Right-55 }
+              $x=55; if ($lang -in @('ar','he')) { $x=$r.Right-55 }
               Click $x ($r.Bottom-25)
+              $tree = python ci/scripts/jab-probe.py --min-named 4
+              if ($LASTEXITCODE -ne 0 -or -not ($tree | Select-String -SimpleMatch "$settingExpected") -or -not ($tree | Select-String -SimpleMatch 'Microsoft Store')) { throw "Localized Settings with Store review row not reached: $tag" }
+              $tree | Set-Content -Encoding utf8 (Join-Path $out "$tag-settings-store-row-jab.txt")
               Snap "$tag-settings-store-row"
             } finally {
               Get-Process -Name "The Long View" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2
