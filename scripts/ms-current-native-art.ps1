@@ -187,16 +187,17 @@ try {
     try {
       Start-Sample $target
       $main = $script:hwnd
-      Save-Frame '01-today' $l.labels["I’m feeling a craving"]
-      Use-Label $l.labels["I’m feeling a craving"]
-      Use-Window ([TLVNativeArt]::GetForegroundWindow())
-      Fit-CravingDialog $main
-      Save-Frame '03-craving' $l.labels['This usually passes in a few minutes.']
-      [Windows.Forms.SendKeys]::SendWait('{ESC}')
-      Start-Sleep -Milliseconds 400
-      Use-Window $main
+      # The English Today frame is already visually verified. The Craving
+      # capture path is deliberately excluded pending a genuine unclipped view.
+      [void](Find-Label $l.labels["I’m feeling a craving"])
+      if ($target -cne 'en-us') {
+        Save-Frame '01-today' $l.labels["I’m feeling a craving"]
+      }
       Use-Label $l.labels.Progress
-      Save-Frame '04-history' $l.labels['Won back']
+      # Progress.StatRow displays the localized dictionary value uppercased
+      # with L10n.locale. These pilot cultures match its JVM casing here.
+      $wonBack = $l.labels['Won back'].ToUpper([Globalization.CultureInfo]::GetCultureInfo($l.app))
+      Save-Frame '04-history' $wonBack
       Use-Label $l.labels['Money Saved']
       Save-Frame '06-money' $l.labels['What your habit costs']
       Use-Label $l.labels.Settings

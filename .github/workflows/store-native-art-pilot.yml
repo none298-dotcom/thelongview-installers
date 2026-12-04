@@ -58,7 +58,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not construct the approved synthetic state' }
           $out = Join-Path $env:RUNNER_TEMP 'sealed-ms-art-source'
           New-Item -ItemType Directory -Path $out -Force | Out-Null
-          [ordered]@{ source=$src; sha256=$env:VERIFIED_SHA; batch=$env:ART_BATCH; run=$env:GITHUB_RUN_ID; purpose='native capture; App Lock separate' } |
+          [ordered]@{ source=$src; sha256=$env:VERIFIED_SHA; batch=$env:ART_BATCH; run=$env:GITHUB_RUN_ID; purpose='native gap capture: en/de/ar Progress Money Habits, de/ar Today; Craving and App Lock excluded' } |
             ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $out 'capture-provenance.json')
           $args = @{ Installer=$exe; Sha256=$env:VERIFIED_SHA; SourceSha=$src; SeedRoot=$seeds; AnchorFile=$anchors; Output=$out }
           $args.Only = @('en-us','de-de','ar-sa')
