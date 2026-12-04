@@ -2101,6 +2101,7 @@ jobs:
             artifacts/bound-access/guarded-run.txt
             artifacts/bound-access/*-tree*.txt
             artifacts/bound-access/nvda-speech.txt
+            artifacts/bound-access/nvda-event-speech.txt
             artifacts/bound-access/filtered-nvda-speech.txt
             artifacts/signed-store-sha256.txt
             artifacts/signed-store-sealed.bin

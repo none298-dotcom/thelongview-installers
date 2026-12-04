@@ -70,6 +70,9 @@ if ([Fg]::GetForegroundWindow() -ne $hwnd) {
 }
 $PSNativeCommandUseErrorActionPreference = $false
 $reached = $false
+$sawUnfocused = $false
+$initiallyFocused = $false
+$eventSpeechFloor = 0
 $need = "push button[ ]+name='Choose your photo'[ ]+states=.*(?:,|=)focused(?:,|$)"
 function Assert-NvdaBoundWindow {
   [uint32]$ownerPid = 0
@@ -87,15 +90,29 @@ try {
     if ($result -ne 0 -or -not ($tree | Select-String -SimpleMatch "name='Choose your photo'")) {
       throw 'No exact bound Photo tree during NVDA proof'
     }
-    if ($tree | Where-Object { "$_" -match $need }) { $reached = $true; break }
+    $isFocused = [bool]($tree | Where-Object { "$_" -match $need })
+    if ($i -eq 0) { $initiallyFocused = $isFocused }
+    if (-not $isFocused) { $sawUnfocused = $true }
+    if ($i -gt 0 -and $sawUnfocused -and $isFocused) { $reached = $true; break }
     if ($i -eq 12) { break }
     Assert-NvdaBoundWindow
-    [Fg]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 90
-    [Fg]::keybd_event(0x09, 0, 2, [UIntPtr]::Zero)
+    if (-not (Test-Path -LiteralPath $log)) { throw 'NVDA log missing before focus movement' }
+    # Remember speech already present before the keystroke that must re-focus Photo.
+    $eventSpeechFloor = @(Select-String -LiteralPath $log -SimpleMatch 'Speaking [').Count
+    # If Photo was initially focused, first Tab away, then Shift+Tab to its actual
+    # keyboard position. Otherwise Tab to it. Never accept focus present at startup.
+    $reverse = $initiallyFocused -and $sawUnfocused
+    if ($reverse) { [Fg]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero) }
+    try {
+      [Fg]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
+      Start-Sleep -Milliseconds 90
+      [Fg]::keybd_event(0x09, 0, 2, [UIntPtr]::Zero)
+    } finally {
+      if ($reverse) { [Fg]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero) }
+    }
     Start-Sleep -Milliseconds 600
   }
-  if (-not $reached) { throw 'Real Tab did not focus the named Photo button while NVDA was running' }
+  if (-not $reached) { throw 'Real keyboard input never transitioned from unfocused to focused Photo while NVDA was running' }
   Start-Sleep -Seconds 2
   Assert-NvdaBoundWindow
 } catch {
@@ -107,12 +124,15 @@ try {
 Start-Sleep -Seconds 5
 
 if (-not (Test-Path $log)) { throw "NVDA wrote no log" }
-$spoken = Select-String -Path $log -Pattern "Speaking \[" | ForEach-Object { $_.Line }
+$spoken = @(Select-String -Path $log -Pattern "Speaking \[" | ForEach-Object { $_.Line })
 Write-Host "NVDA spoke $($spoken.Count) time(s):"
 $spoken | ForEach-Object { Write-Host "  $_" }
 $spoken | Set-Content (Join-Path $OutDir "nvda-speech.txt")
 
-$missing = $MustSay | Where-Object { $w = $_; -not ($spoken | Where-Object { $_ -match [regex]::Escape($w) }) }
+$eventSpeech = @($spoken | Select-Object -Skip $eventSpeechFloor)
+$eventSpeech | Set-Content -Encoding utf8 (Join-Path $OutDir "nvda-event-speech.txt")
+Write-Host "Checking $($eventSpeech.Count) speech line(s) after the keyboard focus event"
+$missing = $MustSay | Where-Object { $w = $_; -not ($eventSpeech | Where-Object { $_ -match [regex]::Escape($w) }) }
 if ($missing) { throw "NVDA never said: $($missing -join ', ')" }
 $bad = $MustNotSay | Where-Object { $w = $_; $spoken | Where-Object { $_ -match "'$([regex]::Escape($w))'" } }
 if ($bad) { throw "NVDA said: $($bad -join ', ') (a focus stop with no name)" }
