@@ -1120,18 +1120,15 @@ jobs:
             $beforeStatus = $LASTEXITCODE
             $before | Set-Content -Encoding utf8 (Join-Path $evidence '01-before-tree.txt')
             if ($beforeStatus -ne 0 -or -not ($before | Select-String -SimpleMatch "name='Introduction video'") -or -not ($before | Select-String -SimpleMatch "name='Skip'")) { throw 'Expected the accessible English introduction with its Skip button' }
-            $press = python ci/scripts/jab-probe.py @bound --press Skip 2>&1
-            $pressStatus = $LASTEXITCODE
-            $press | Set-Content -Encoding utf8 (Join-Path $evidence '02-action-tree.txt')
-            $sawTarget = $false
-            for ($attempt = 1; $attempt -le 8; $attempt++) {
-              $after = python ci/scripts/jab-probe.py @bound --min-named 2 2>&1
-              $afterStatus = $LASTEXITCODE
-              $after | Set-Content -Encoding utf8 (Join-Path $evidence "03-after-tree-$attempt.txt")
-              if ($afterStatus -eq 0 -and ($after | Select-String -SimpleMatch "name='Choose your photo'") -and -not ($after | Select-String -SimpleMatch "name='Introduction video'")) { $sawTarget = $true; break }
-              Start-Sleep -Seconds 1
+            # Use the real keyboard on the exact signed installed app. A JAB
+            # action acknowledgement does not establish that its UI transitioned.
+            $keyboardEvidence = Join-Path $evidence 'keyboard'
+            pwsh -NoProfile -File ./ci/scripts/store-intro-keyboard.ps1 -InstalledExe $installed -ExpectedProcessId $targetPid -ExpectedHwnd $hwnd -Probe './ci/scripts/jab-probe.py' -Evidence $keyboardEvidence -Activation Enter
+            $keyboardExit = $LASTEXITCODE
+            if (Test-Path $keyboardEvidence) {
+              Get-ChildItem $keyboardEvidence -File -Filter '*.txt' | ForEach-Object { Copy-Item $_.FullName (Join-Path $evidence ('04-keyboard-tree-' + $_.Name)) }
             }
-            if ($pressStatus -ne 0 -or -not $sawTarget) { throw 'Bound accessible Skip did not prove the Intro to Photo transition; see retained before/action/after trees' }
+            if ($keyboardExit -ne 0 -or -not (Test-Path (Join-Path $keyboardEvidence 'PASS.txt'))) { throw 'Installed app did not prove the real keyboard Intro to Photo transition' }
             ./ci/scripts/nvda-speech.ps1 -MustSay "Choose your photo" -OutDir $evidence -ExpectedHwnd $hwnd -ExpectedProcessId $targetPid -ExpectedExecutable $installed
           } finally {
             $nvdaLog = Join-Path $evidence 'nvda.log'
