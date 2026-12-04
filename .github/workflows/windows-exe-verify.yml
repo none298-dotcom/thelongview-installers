@@ -1933,6 +1933,8 @@ jobs:
           Get-Process -Name "The Long View" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "Resolution unchanged: $_" }
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          . ./ci/scripts/store-launch-lineage.ps1
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
           Add-Type @"
           using System; using System.Runtime.InteropServices;
@@ -1955,7 +1957,25 @@ jobs:
           $pref = 'HKCU:\Software\JavaSoft\Prefs\com\thelongviewapp\desktop\display'
           New-Item -Path $pref -Force | Out-Null
           New-ItemProperty -Path $pref -Name 'first/Offer.shown' -Value 'true' -PropertyType String -Force | Out-Null
+          function Assert-LocaleTarget {
+            $same = Get-Process -Id $script:localeTarget.Id -ErrorAction Stop
+            if (-not $same.Path -or [IO.Path]::GetFullPath($same.Path) -ine $exe.FullName -or $same.StartTime -ne $script:localeTarget.StartTime -or $same.MainWindowHandle -ne $script:h -or [TLVUi]::GetForegroundWindow() -ne $script:h) { throw 'Locale check lost the exact installed foreground window' }
+          }
+          function Read-LocaleControlTree([string]$prefix, [string[]]$expected) {
+            $probeArgs = @('--hwnd', "$([long]$script:h)", '--pid', "$($script:localeTarget.Id)", '--settle-seconds', '1')
+            for ($attempt=1; $attempt -le 5; $attempt++) {
+              Assert-LocaleTarget
+              $observed = @(& python -X utf8 ci/scripts/jab-probe.py @probeArgs --min-named 4 2>&1)
+              $result = $LASTEXITCODE
+              $observed | Set-Content -Encoding utf8 (Join-Path $out ("$prefix-observed-{0:D2}-jab.txt" -f $attempt))
+              $missing = @($expected | Where-Object { -not (Test-TlvVisibleNamedControl $observed $_) })
+              if ($result -eq 0 -and $missing.Count -eq 0) { return $observed }
+              Start-Sleep -Milliseconds 500
+            }
+            throw "Expected exact localized foreground controls not ready: $prefix"
+          }
           function Snap([string]$prefix) {
+            Assert-LocaleTarget
             $r = New-Object TLVUi+RECT; [TLVUi]::GetClientRect($script:h,[ref]$r) | Out-Null
             $p = New-Object TLVUi+POINT; [TLVUi]::ClientToScreen($script:h,[ref]$p) | Out-Null
             $screen = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
@@ -1973,6 +1993,7 @@ jobs:
               ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $out "$prefix-uia.json")
           }
           function Click([int]$x,[int]$y) {
+            Assert-LocaleTarget
             $p = New-Object TLVUi+POINT; $p.X=$x; $p.Y=$y
             [TLVUi]::ClientToScreen($script:h,[ref]$p) | Out-Null
             [TLVUi]::SetCursorPos($p.X,$p.Y) | Out-Null
@@ -2017,6 +2038,11 @@ jobs:
             'zh-CN' = 'zh-Hans'
             'zh-TW' = 'zh-Hant'
           }
+          $allLabels = @{}
+          foreach ($tag in $localeIds.Keys) {
+            $catalog = "android/format/src/main/resources/i18n/$($localeIds[$tag]).txt"
+            $allLabels[$tag] = Get-TlvStoreLocaleAnchors $tag $catalog
+          }
           foreach($tag in $localeIds.Keys) {
             $lang,$country=$tag.Split('-')
             $env:JAVA_TOOL_OPTIONS="-Duser.language=$lang -Duser.country=$country"
@@ -2026,35 +2052,23 @@ jobs:
             $state | ConvertTo-Json -Depth 12 | Set-Content -Encoding UTF8 (Join-Path $env:THE_LONG_VIEW_DESKTOP_DATA_DIR 'state.json')
             $p=Start-Process $exe.FullName -PassThru
             try {
-              $script:h = [IntPtr]::Zero
               for ($i=0; $i -lt 45; $i++) {
-                Start-Sleep -Seconds 1
                 $p.Refresh()
-                $items=[Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)
-                $target=@($items | ForEach-Object { $_.Current } | Where-Object { $_.Name -match 'The Long View' -and -not $_.IsOffscreen -and $_.NativeWindowHandle -ne 0 })
-                if ($target.Count -gt 0) {
-                  $script:h=[IntPtr]$target[0].NativeWindowHandle
-                  break
-                }
+                if ($p.HasExited) { throw "Locale launch exited: $tag" }
+                if (@(Get-TlvExactProcesses $exe.FullName | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }).Count -gt 0) { break }
+                Start-Sleep -Seconds 1
               }
-              if ($script:h -eq 0) {
-                Get-Process | Where-Object { $_.Name -match 'long view|java' } | Format-Table Name,Id,MainWindowTitle,MainWindowHandle
-                throw "No visible Long View window: $tag"
-              }
+              $script:localeTarget = (Get-TlvLaunchSnapshot $exe.FullName $p.Id).Window
+              $script:h = $script:localeTarget.MainWindowHandle
               $bounds=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
               [TLVUi]::SetWindowPos($script:h,[IntPtr]::Zero,0,0,[Math]::Min(1160,$bounds.Width-2),[Math]::Min(805,$bounds.Height-2),0x0040) | Out-Null
               [TLVUi]::SetForegroundWindow($script:h) | Out-Null
               Start-Sleep -Seconds 3
-              $catalog = "android/format/src/main/resources/i18n/$($localeIds[$tag]).txt"
-              $labels = @{}
-              Get-Content -Encoding utf8 $catalog | Where-Object { $_ -match '^(Today|Settings)	' } | ForEach-Object {
-                $k, $v = $_ -split "`t", 2; $labels[$k] = $v
-              }
-              if (-not $labels['Today'] -or -not $labels['Settings'] -or ($tag -ne 'en-US' -and $labels['Today'] -eq 'Today')) { throw "Missing localized proof labels for $tag" }
+              $labels = $allLabels[$tag]
               $todayExpected = $labels['Today']
               $settingExpected = $labels['Settings']
-              $tree = python ci/scripts/jab-probe.py --min-named 4
-              if ($LASTEXITCODE -ne 0 -or -not ($tree | Select-String -SimpleMatch "name='$todayExpected'")) { throw "Not actual localized Today screen: $tag" }
+              $reviewExpected = '⭐ ' + $labels['Please leave a Microsoft Store Review']
+              $tree = @(Read-LocaleControlTree "$tag-01-today" @($todayExpected,$settingExpected))
               $tree | Set-Content -Encoding utf8 (Join-Path $out "$tag-01-today-jab.txt")
               Snap "$tag-01-today"
               if ($tag -eq 'de-DE') {
@@ -2066,8 +2080,7 @@ jobs:
               $r = New-Object TLVUi+RECT; [TLVUi]::GetClientRect($script:h,[ref]$r) | Out-Null
               $x=55; if ($lang -in @('ar','he')) { $x=$r.Right-55 }
               Click $x ($r.Bottom-25)
-              $tree = python ci/scripts/jab-probe.py --min-named 4
-              if ($LASTEXITCODE -ne 0 -or -not ($tree | Select-String -SimpleMatch "$settingExpected") -or -not ($tree | Select-String -SimpleMatch 'Microsoft Store')) { throw "Localized Settings with Store review row not reached: $tag" }
+              $tree = @(Read-LocaleControlTree "$tag-settings-store-row" @($settingExpected,$reviewExpected))
               $tree | Set-Content -Encoding utf8 (Join-Path $out "$tag-settings-store-row-jab.txt")
               Snap "$tag-settings-store-row"
             } finally {

@@ -89,3 +89,34 @@ function Test-TlvIntroReadyTree {
       ($Matches['states'].Trim() -split ',') -contains 'focusable'
   })
 }
+
+function Get-TlvStoreLocaleAnchors {
+  param([Parameter(Mandatory)][string]$Locale,[Parameter(Mandatory)][string]$Catalog)
+  $required = @('Today','Settings','Please leave a Microsoft Store Review')
+  $labels = @{}
+  foreach ($line in Get-Content -LiteralPath $Catalog -Encoding UTF8 -ErrorAction Stop) {
+    $key,$value = $line -split "`t",2
+    if ($key -cnotin $required) { continue }
+    if ($labels.ContainsKey($key) -or [string]::IsNullOrWhiteSpace($value)) { throw "Invalid/duplicate $key in $Locale" }
+    $labels[$key] = $value
+  }
+  foreach ($key in $required) {
+    if ($Locale -ceq 'en-US') {
+      if ($labels.ContainsKey($key) -and $labels[$key] -cne $key) { throw "Wrong English control $key" }
+      # The sparse en table only overrides English plurals. L10n.t returns the
+      # exact source key if it has no entry; this is not a tested locale fallback.
+      $labels[$key] = $key
+    } elseif (-not $labels.ContainsKey($key) -or $labels[$key] -ceq $key) { throw "Missing explicit translation of $key in $Locale" }
+  }
+  return $labels
+}
+
+function Test-TlvVisibleNamedControl {
+  param([Parameter(Mandatory)][object[]]$Tree,[Parameter(Mandatory)][string]$Name)
+  $escaped = [Regex]::Escape($Name)
+  return [bool]($Tree | Where-Object {
+    "$_" -cmatch "^[ ]*\S.*[ ]+name='$escaped'[ ]+states=(?<states>.*)$" -and
+      ($Matches['states'].Trim() -split ',') -contains 'showing' -and
+      ($Matches['states'].Trim() -split ',') -contains 'focusable'
+  })
+}
