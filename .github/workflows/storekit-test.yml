@@ -1,0 +1,53 @@
+name: storekit-test
+# Purchase tests against Apple's local test store on a simulator. No account, no money. Log is locked.
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref: { default: main }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: none298-dotcom/thelongview-app
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+      - name: Run the purchase tests
+        run: |
+          {
+            udid=$(xcrun simctl list devices available | grep -m1 'iPhone 17 Pro (' | grep -oE '[0-9A-F-]{36}') &&
+            xcodebuild test -project ios/TheLongView.xcodeproj -scheme TheLongView -destination "id=$udid" -derivedDataPath /tmp/dd -only-testing:TheLongViewTests/StoreSubscriptionAdoptionTests
+          } > full.log 2>&1
+      - name: Lock the outputs
+        if: always()
+        run: |
+          mkdir -p sealed out
+          cp full.log out/ 2>/dev/null || true
+          tar -cf out.tar out
+          cat > owner.pem <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtLeg6x+rLFlMX1YZ1eAJ
+          LsRTZftv22349v4fa/Y2kzQGj6SKtxEYp33NYO+P5qC/zjCPikbMqPyMXwEAke/W
+          1y3vHUPs1isKeLU9fG9d84X+Mbks2hcbjIaW8ylvjQvnLSSK86G+psF6MHXpx89g
+          P8R3s8sovhIHyN2SjPo6TQjuuGBf3TrGy8BaNdpSvKVt4s/h4zFMr67u2zhqRGrU
+          7CHseRIhRRXiwtGAT4divcwfvHQAd8dNuPV+Sw5iEfS+wP0DOp7A2x0OiBitmB56
+          ah4ZLj+6zjicIfe6bj3xQUO3/0BaXfqvF81UpR06oF5dgLmRv0BSOnVaa7FDwhaH
+          VV9fwR37oi+nvppude0Va3m98irzhl7hcyRYEom/ORMZotSCpRvC6V40/xNa+p1Z
+          d7scv4BowRMXAjV62N9XbhP2ANygIdiQFGfpnYRE4dGfFMZwzQokes3wiWfbwelr
+          qnIfhB3kO1G3ocGpumq2GJAatk0iJMLKCie2CtD8WF+tAgMBAAE=
+          -----END PUBLIC KEY-----
+          PEM
+          openssl rand -hex 32 > session.txt
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass file:session.txt -in out.tar -out sealed/out.enc
+          openssl pkeyutl -encrypt -pubin -inkey owner.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in session.txt -out sealed/session.enc
+          rm session.txt out.tar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: storekit-log
+          path: sealed
+          retention-days: 3
