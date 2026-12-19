@@ -19,7 +19,7 @@ jobs:
       - name: Run the purchase tests
         run: |
           {
-            xcodebuild test -project ios/TheLongView.xcodeproj -scheme TheLongView -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath /tmp/dd -only-testing:TheLongViewTests/StoreSubscriptionAdoptionTests CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS=
+            xcodebuild test -project ios/TheLongView.xcodeproj -scheme TheLongView -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath /tmp/dd -only-testing:TheLongViewTests/StoreSubscriptionAdoptionTests CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS= 'TEST_HOST=$(BUILT_PRODUCTS_DIR)/The Long View.app/Contents/MacOS/The Long View'
           } > full.log 2>&1
       - name: Lock the outputs
         if: always()
