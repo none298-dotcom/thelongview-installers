@@ -399,6 +399,11 @@ jobs:
 
       # The browser path: the page never counts as loaded (test switch), Reload Check Out is pressed by the test switch, and the
       # browser opens. It must be the window in front, and the app keeps showing its waiting text.
+      - name: Keep only the stack of any crash (never its environment list)
+        if: always()
+        run: |
+          mkdir -p artifacts; n=0
+          for f in $(find . -maxdepth 4 -name 'hs_err_pid*.log'); do n=$((n+1)); awk '/^Stack: /,/^siginfo:/' "$f" > artifacts/crash-stack-$n.log; done
       - name: "Guard: the one-use purchase code must have been accepted"
         if: always()
         run: |
