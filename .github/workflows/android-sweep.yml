@@ -65,7 +65,8 @@ jobs:
           timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
           sleep 20
           if [ -n "${{ matrix.size }}" ]; then adb shell wm size ${{ matrix.size }}; adb shell wm density 320; sleep 10; fi
-          python3 shot.py
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow
+          /tmp/v/bin/python shot.py
         env:
           CALL: ${{ matrix.call }}
       # This repo is public: the full log is locked to the owner's key and only counts are printed.
