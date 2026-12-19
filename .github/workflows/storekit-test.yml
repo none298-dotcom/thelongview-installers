@@ -19,7 +19,8 @@ jobs:
       - name: Run the purchase tests
         run: |
           {
-            udid=$(xcrun simctl list devices available | grep -m1 'iPhone 17 Pro (' | grep -oE '[0-9A-F-]{36}') &&
+            xcrun simctl list runtimes &&
+            udid="" && for r in $(xcrun simctl list runtimes | grep '^iOS' | awk '{print $NF}' | sort -r); do udid=$(xcrun simctl create sk com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$r") && break; done; test -n "$udid" &&
             xcodebuild test -project ios/TheLongView.xcodeproj -scheme TheLongView -destination "id=$udid" -derivedDataPath /tmp/dd -only-testing:TheLongViewTests/StoreSubscriptionAdoptionTests
           } > full.log 2>&1
       - name: Lock the outputs
