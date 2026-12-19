@@ -48,6 +48,12 @@ jobs:
               eval("s."+os.environ["CALL"])
               shutil.copytree("store-assets/screenshots/ci","shots",dirs_exist_ok=True)
               if os.environ["CALL"].startswith("android_capture"):
+                  s.adb("shell","settings","put","system","accelerometer_rotation","0")
+                  s.adb("shell","settings","put","system","user_rotation","1"); time.sleep(5)
+                  s.adb("shell","am","force-stop","com.thelongviewapp.app")
+                  s.adb("shell","am","start","-n","com.thelongviewapp.app/.MainActivity","--es","tlv_section","SETTINGS")
+                  s.android_wait_for_app(); time.sleep(15)
+                  s.adb_screencap(s.REPO/"shots/settings-landscape.png","Settings landscape")
                   from PIL import Image
                   for f in pathlib.Path("shots").rglob("*.png"):
                       im=Image.open(f); im.crop((0,0,im.width,im.height-128)).save(f)  # the 64dp taskbar at 320dpi
