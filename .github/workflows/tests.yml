@@ -1,0 +1,110 @@
+name: tests
+# Runs the app's test suites off the owner's Mac. Nothing is built for release or published.
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        default: main
+permissions:
+  contents: read
+jobs:
+  kotlin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: none298-dotcom/thelongview-app
+          ref: ${{ inputs.source_ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Kotlin tests
+        working-directory: android
+        run: |
+          set +e
+          xvfb-run -a ./gradlew :domain:test :format:test :persistence:test :license:test :sync:test :desktop:test :app:testDebugUnitTest --continue > ../full.log 2>&1
+          code=$?
+          python3 - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          t={}
+          for f in glob.glob('*/build/test-results/**/*.xml',recursive=True):
+              r=ET.parse(f).getroot(); m=f.split('/')[0]; c=t.setdefault(m,[0,0,0])
+              for i,k in enumerate(('tests','failures','skipped')): c[i]+=int(r.get(k,0))+(int(r.get('errors',0)) if k=='failures' else 0)
+          for m,c in sorted(t.items()): print(m,'tests',c[0],'failed',c[1],'skipped',c[2])
+          PY
+          exit $code
+      # This repo is public: the full log is locked to the owner's key and only counts are printed.
+      - name: Seal the full log
+        if: always()
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/owner.pem" <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyjF6plNY9hL1bmi3IGOR
+          7UxR0ZqRa09OU+ooRr9TrFZwfnc8EYGT/TR2Zir0vLlqDgmdHHuQztX1AxwjsnVa
+          BlVMupKih/AeudhfUbW/EfIfCpouf5BTJpKiiv6p09wGSkxVRwPOOLyLXKGnJYLt
+          fOXlgojoR/vCAExP21EOaYqoN2+dmPOGr3JbN14BPSJXy7Mdlf2MZOcDozWatEzI
+          jc14FAIiMT81TYkaVx5bu8rNw3FfxakklD5ngSTdCMW2WeyIbhZCZ9zJ2Dv+4R0G
+          XKELbIySfTa0geGgXZxmDe5BHdAPot2j9ueYMtjJmarm4/IQXdCxcsRvLbgIzbIo
+          iR75POnXguHIPS59G//AyLHRkzLqpPIue8L3evdotSRVSAcgNEB7s4YqAv054r3K
+          StBRGZYzzcKq46aVZaKufD5PWfKevkkJIZFJznUEvcAsQy74ynxWUwHnNNZXPwKn
+          kaggweaHwvOu3e6pkcmrrlPDj6UdEcsTMr97c0qoHjFLAgMBAAE=
+          -----END PUBLIC KEY-----
+          PEM
+          mkdir -p sealed
+          key="$(openssl rand -hex 32)"
+          KEY="$key" openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -pass env:KEY -in full.log -out sealed/log.bin
+          printf %s "$key" | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/owner.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -out sealed/log.key
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: sealed-log-${{ github.job }}
+          path: sealed/
+          retention-days: 3
+  swift:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: none298-dotcom/thelongview-app
+          ref: ${{ inputs.source_ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      - name: Swift tests
+        run: |
+          set +e
+          swift test --package-path ios/TheLongViewDomainCore > full.log 2>&1
+          code=$?
+          grep -E "Test run with [0-9]+ tests|Executed [0-9]+ tests" full.log | sed -E 's/^.*(Test run with|Executed)/\1/' | sort | uniq -c
+          exit $code
+      # This repo is public: the full log is locked to the owner's key and only counts are printed.
+      - name: Seal the full log
+        if: always()
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/owner.pem" <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyjF6plNY9hL1bmi3IGOR
+          7UxR0ZqRa09OU+ooRr9TrFZwfnc8EYGT/TR2Zir0vLlqDgmdHHuQztX1AxwjsnVa
+          BlVMupKih/AeudhfUbW/EfIfCpouf5BTJpKiiv6p09wGSkxVRwPOOLyLXKGnJYLt
+          fOXlgojoR/vCAExP21EOaYqoN2+dmPOGr3JbN14BPSJXy7Mdlf2MZOcDozWatEzI
+          jc14FAIiMT81TYkaVx5bu8rNw3FfxakklD5ngSTdCMW2WeyIbhZCZ9zJ2Dv+4R0G
+          XKELbIySfTa0geGgXZxmDe5BHdAPot2j9ueYMtjJmarm4/IQXdCxcsRvLbgIzbIo
+          iR75POnXguHIPS59G//AyLHRkzLqpPIue8L3evdotSRVSAcgNEB7s4YqAv054r3K
+          StBRGZYzzcKq46aVZaKufD5PWfKevkkJIZFJznUEvcAsQy74ynxWUwHnNNZXPwKn
+          kaggweaHwvOu3e6pkcmrrlPDj6UdEcsTMr97c0qoHjFLAgMBAAE=
+          -----END PUBLIC KEY-----
+          PEM
+          mkdir -p sealed
+          key="$(openssl rand -hex 32)"
+          KEY="$key" openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -pass env:KEY -in full.log -out sealed/log.bin
+          printf %s "$key" | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/owner.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -out sealed/log.key
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: sealed-log-${{ github.job }}
+          path: sealed/
+          retention-days: 3
