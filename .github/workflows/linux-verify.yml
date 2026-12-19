@@ -10,6 +10,9 @@ on:
       hold_for_payment:
         description: "Seconds to wait after the forced browser opens, so the owner can pay the printed checkout URL (0 = off)"
         default: "0"
+      auto_press:
+        description: "1 = the app presses buy and close itself; 0 = it does not (crash comparison)"
+        default: "1"
       source_ref:
         description: "Commit of the private app repo to build"
         required: true
@@ -357,8 +360,8 @@ jobs:
           THE_LONG_VIEW_TEST_PROMO: ${{ secrets.TLV_E2E_CODE_LIN }}
           JAVA_TOOL_OPTIONS: "-Dthelongview.profileName=Sam"
           THE_LONG_VIEW_TRIAL_NOTICE: ENDS_TODAY
-          THE_LONG_VIEW_TEST_AUTOBUY: "1"
-          THE_LONG_VIEW_TEST_AUTOFLOW: "1"
+          THE_LONG_VIEW_TEST_AUTOBUY: ${{ inputs.auto_press }}
+          THE_LONG_VIEW_TEST_AUTOFLOW: ${{ inputs.auto_press }}
           THE_LONG_VIEW_TEST_EMAIL: hello@littlebirdtrading.com
           TLV_CHECKOUT_AUTOCLICK: "1"
           TLV_CHECKOUT_EMAIL: hello@littlebirdtrading.com
@@ -415,7 +418,7 @@ jobs:
           DISPLAY: ":99"
           THE_LONG_VIEW_DESKTOP_DATA_DIR: ${{ runner.temp }}/forced
           THE_LONG_VIEW_TRIAL_NOTICE: ENDS_TODAY
-          THE_LONG_VIEW_TEST_AUTOBUY: "1"
+          THE_LONG_VIEW_TEST_AUTOBUY: ${{ inputs.auto_press }}
           THE_LONG_VIEW_TEST_FORCE_BROWSER: "1"
           THE_LONG_VIEW_TEST_PROMO: ${{ secrets.TLV_E2E_CODE_LIN2 }}
         run: |
