@@ -5,6 +5,8 @@ on:
     inputs:
       source_ref:
         default: main
+      lang:
+        default: en
 permissions:
   contents: read
 jobs:
@@ -15,6 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { form: phone, img: "system-images;android-34;default;x86_64", device: pixel_7, size: "", call: 'android_capture("ci")' }
           - { form: tablet10, img: "system-images;android-34;default;x86_64", device: pixel_c, size: 1600x2560, call: 'android_capture("ci")' }
           - { form: tablet7, img: "system-images;android-34;default;x86_64", device: pixel_c, size: 1200x1920, call: 'android_capture("ci")' }
           - { form: watch, img: "system-images;android-34;android-wear;x86_64", device: wearos_large_round, size: "", call: 'wear_capture("ci")' }
@@ -42,12 +45,14 @@ jobs:
           import importlib.util,pathlib,time,contextlib
           spec=importlib.util.spec_from_file_location("s","tools/store-screenshots.py")
           s=importlib.util.module_from_spec(spec); spec.loader.exec_module(s)
+          import os
+          s.LANG=os.environ["TLV_LANG"]
           import os,shutil
           pathlib.Path("shots").mkdir(exist_ok=True)
           with open("full.log","a") as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
               eval("s."+os.environ["CALL"])
-              shutil.copytree("store-assets/screenshots/ci","shots",dirs_exist_ok=True)
-              if os.environ["CALL"].startswith("android_capture"):
+              shutil.copytree(s.out_dir("ci"),"shots",dirs_exist_ok=True)
+              if os.environ["FORM"].startswith("tablet"):
                   s.adb("shell","settings","put","system","accelerometer_rotation","0")
                   s.adb("shell","settings","put","system","user_rotation","1"); time.sleep(5)
                   s.adb("shell","am","force-stop","com.thelongviewapp.app")
@@ -79,6 +84,8 @@ jobs:
           /tmp/v/bin/python shot.py
         env:
           CALL: ${{ matrix.call }}
+          FORM: ${{ matrix.form }}
+          TLV_LANG: ${{ inputs.lang }}
       # This repo is public: the full log is locked to the owner's key and only counts are printed.
       - name: Seal the full log
         if: always()
