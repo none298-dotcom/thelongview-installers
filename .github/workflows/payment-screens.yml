@@ -1,0 +1,164 @@
+name: payment-screens
+# Screenshots the desktop failed-payment pop-up and Today notice with the preview switch (no server, no billing). Screenshot and log are locked; nothing is published.
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        default: main
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      THE_LONG_VIEW_PAYMENT_ISSUE: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: none298-dotcom/thelongview-app
+          ref: ${{ inputs.source_ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Seed a few weeks of check-ins
+        shell: bash
+        run: |
+          mkdir -p shots data
+          cat > seed.py <<'PY'
+          import json, datetime
+          today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
+          for i in range(24):
+              day = start + datetime.timedelta(days=i)
+              ledger[day.isoformat()] = {"cigarettesSmoked": float(max(0, 8 - i // 3)), "isLogged": True,
+                  "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
+          json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0},
+                     "trackingStartDay": start.isoformat(), "ledger": ledger}, open("data/state.json", "w"))
+          PY
+          python seed.py
+      - name: Build the app
+        shell: bash
+        run: cd android && ./gradlew :desktop:createDistributable > ../full.log 2>&1
+      - name: Photograph the pop-up, then the Today notice
+        run: |
+          sudo apt-get update > /dev/null && sudo apt-get install -y xvfb openbox xdotool imagemagick > /dev/null
+          Xvfb :99 -screen 0 1440x900x24 & sleep 2; export DISPLAY=:99; openbox & sleep 2
+          app=$(find android/desktop/build/compose/binaries/main/app -path "*/bin/*" -type f -perm -u+x | head -1)
+          THE_LONG_VIEW_DESKTOP_DATA_DIR="$PWD/data" "$app" >> full.log 2>&1 &
+          sleep 40
+          import -window root shots/linux-popup.png
+          xdotool key Escape; sleep 4
+          import -window root shots/linux-after-escape.png
+      # This repo is public: the full log is locked to the owner's key and only counts are printed.
+      - name: Seal the full log
+        if: always()
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/owner.pem" <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyjF6plNY9hL1bmi3IGOR
+          7UxR0ZqRa09OU+ooRr9TrFZwfnc8EYGT/TR2Zir0vLlqDgmdHHuQztX1AxwjsnVa
+          BlVMupKih/AeudhfUbW/EfIfCpouf5BTJpKiiv6p09wGSkxVRwPOOLyLXKGnJYLt
+          fOXlgojoR/vCAExP21EOaYqoN2+dmPOGr3JbN14BPSJXy7Mdlf2MZOcDozWatEzI
+          jc14FAIiMT81TYkaVx5bu8rNw3FfxakklD5ngSTdCMW2WeyIbhZCZ9zJ2Dv+4R0G
+          XKELbIySfTa0geGgXZxmDe5BHdAPot2j9ueYMtjJmarm4/IQXdCxcsRvLbgIzbIo
+          iR75POnXguHIPS59G//AyLHRkzLqpPIue8L3evdotSRVSAcgNEB7s4YqAv054r3K
+          StBRGZYzzcKq46aVZaKufD5PWfKevkkJIZFJznUEvcAsQy74ynxWUwHnNNZXPwKn
+          kaggweaHwvOu3e6pkcmrrlPDj6UdEcsTMr97c0qoHjFLAgMBAAE=
+          -----END PUBLIC KEY-----
+          PEM
+          mkdir -p sealed shots
+          cp full.log shots/ 2>/dev/null || true
+          tar -cf out.tar shots
+          key="$(openssl rand -hex 32)"
+          KEY="$key" openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -pass env:KEY -in out.tar -out sealed/log.bin
+          printf %s "$key" | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/owner.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -out sealed/log.key
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: sealed-log-${{ github.job }}
+          path: sealed/
+          retention-days: 3
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      THE_LONG_VIEW_PAYMENT_ISSUE: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: none298-dotcom/thelongview-app
+          ref: ${{ inputs.source_ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Seed a few weeks of check-ins
+        shell: bash
+        run: |
+          mkdir -p shots data
+          cat > seed.py <<'PY'
+          import json, datetime
+          today = datetime.date.today(); start = today - datetime.timedelta(days=24); ledger = {}
+          for i in range(24):
+              day = start + datetime.timedelta(days=i)
+              ledger[day.isoformat()] = {"cigarettesSmoked": float(max(0, 8 - i // 3)), "isLogged": True,
+                  "loggedAtEpochMillis": int(datetime.datetime(day.year, day.month, day.day, 20).timestamp() * 1000)}
+          json.dump({"profile": {"currentAge": 40, "sex": "unstated", "yearsSmoking": 15.0, "baselineCigarettesPerDay": 12.0},
+                     "trackingStartDay": start.isoformat(), "ledger": ledger}, open("data/state.json", "w"))
+          PY
+          python seed.py
+      - name: Build the app
+        shell: bash
+        run: cd android && ./gradlew :desktop:createDistributable > ../full.log 2>&1
+      - name: Photograph the pop-up, then the Today notice
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { }
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          function Shot($name) {
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$PWD\shots\$name.png")
+          }
+          $env:THE_LONG_VIEW_DESKTOP_DATA_DIR = "$PWD\data"
+          $exe = Get-ChildItem android/desktop/build/compose/binaries/main/app -Recurse -Filter "The Long View.exe" | Select-Object -First 1
+          Start-Process $exe.FullName
+          Start-Sleep 45
+          Shot "windows-popup"
+          (New-Object -ComObject WScript.Shell).SendKeys("{ESC}"); Start-Sleep 4
+          Shot "windows-after-escape"
+      # This repo is public: the full log is locked to the owner's key and only counts are printed.
+      - name: Seal the full log
+        if: always()
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/owner.pem" <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyjF6plNY9hL1bmi3IGOR
+          7UxR0ZqRa09OU+ooRr9TrFZwfnc8EYGT/TR2Zir0vLlqDgmdHHuQztX1AxwjsnVa
+          BlVMupKih/AeudhfUbW/EfIfCpouf5BTJpKiiv6p09wGSkxVRwPOOLyLXKGnJYLt
+          fOXlgojoR/vCAExP21EOaYqoN2+dmPOGr3JbN14BPSJXy7Mdlf2MZOcDozWatEzI
+          jc14FAIiMT81TYkaVx5bu8rNw3FfxakklD5ngSTdCMW2WeyIbhZCZ9zJ2Dv+4R0G
+          XKELbIySfTa0geGgXZxmDe5BHdAPot2j9ueYMtjJmarm4/IQXdCxcsRvLbgIzbIo
+          iR75POnXguHIPS59G//AyLHRkzLqpPIue8L3evdotSRVSAcgNEB7s4YqAv054r3K
+          StBRGZYzzcKq46aVZaKufD5PWfKevkkJIZFJznUEvcAsQy74ynxWUwHnNNZXPwKn
+          kaggweaHwvOu3e6pkcmrrlPDj6UdEcsTMr97c0qoHjFLAgMBAAE=
+          -----END PUBLIC KEY-----
+          PEM
+          mkdir -p sealed shots
+          cp full.log shots/ 2>/dev/null || true
+          tar -cf out.tar shots
+          key="$(openssl rand -hex 32)"
+          KEY="$key" openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -pass env:KEY -in out.tar -out sealed/log.bin
+          printf %s "$key" | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/owner.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -out sealed/log.key
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: sealed-log-${{ github.job }}
+          path: sealed/
+          retention-days: 3
