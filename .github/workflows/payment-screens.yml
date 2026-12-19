@@ -139,15 +139,15 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/owner.pem" <<'PEM'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyjF6plNY9hL1bmi3IGOR
-          7UxR0ZqRa09OU+ooRr9TrFZwfnc8EYGT/TR2Zir0vLlqDgmdHHuQztX1AxwjsnVa
-          BlVMupKih/AeudhfUbW/EfIfCpouf5BTJpKiiv6p09wGSkxVRwPOOLyLXKGnJYLt
-          fOXlgojoR/vCAExP21EOaYqoN2+dmPOGr3JbN14BPSJXy7Mdlf2MZOcDozWatEzI
-          jc14FAIiMT81TYkaVx5bu8rNw3FfxakklD5ngSTdCMW2WeyIbhZCZ9zJ2Dv+4R0G
-          XKELbIySfTa0geGgXZxmDe5BHdAPot2j9ueYMtjJmarm4/IQXdCxcsRvLbgIzbIo
-          iR75POnXguHIPS59G//AyLHRkzLqpPIue8L3evdotSRVSAcgNEB7s4YqAv054r3K
-          StBRGZYzzcKq46aVZaKufD5PWfKevkkJIZFJznUEvcAsQy74ynxWUwHnNNZXPwKn
-          kaggweaHwvOu3e6pkcmrrlPDj6UdEcsTMr97c0qoHjFLAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtLeg6x+rLFlMX1YZ1eAJ
+          LsRTZftv22349v4fa/Y2kzQGj6SKtxEYp33NYO+P5qC/zjCPikbMqPyMXwEAke/W
+          1y3vHUPs1isKeLU9fG9d84X+Mbks2hcbjIaW8ylvjQvnLSSK86G+psF6MHXpx89g
+          P8R3s8sovhIHyN2SjPo6TQjuuGBf3TrGy8BaNdpSvKVt4s/h4zFMr67u2zhqRGrU
+          7CHseRIhRRXiwtGAT4divcwfvHQAd8dNuPV+Sw5iEfS+wP0DOp7A2x0OiBitmB56
+          ah4ZLj+6zjicIfe6bj3xQUO3/0BaXfqvF81UpR06oF5dgLmRv0BSOnVaa7FDwhaH
+          VV9fwR37oi+nvppude0Va3m98irzhl7hcyRYEom/ORMZotSCpRvC6V40/xNa+p1Z
+          d7scv4BowRMXAjV62N9XbhP2ANygIdiQFGfpnYRE4dGfFMZwzQokes3wiWfbwelr
+          qnIfhB3kO1G3ocGpumq2GJAatk0iJMLKCie2CtD8WF+tAgMBAAE=
           -----END PUBLIC KEY-----
           PEM
           mkdir -p sealed shots
