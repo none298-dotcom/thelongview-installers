@@ -41,7 +41,8 @@ jobs:
               s.android_stage()
               s.adb("shell","am","start","-n","com.thelongviewapp.app/.MainActivity","--es","tlv_section","TODAY")
               s.android_wait_for_app(); time.sleep(15)
-              s.adb_screencap(pathlib.Path("shots/today-de.png"),"Today")
+              s.adb("shell","input","swipe","540","1500","540","900","600"); time.sleep(5)
+              s.adb_screencap(s.REPO/"shots/today-de.png","Today")
           PY
       - name: Start an emulator with the Android SDK tools and take the screenshot
         run: |
