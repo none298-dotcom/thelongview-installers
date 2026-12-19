@@ -47,6 +47,10 @@ jobs:
           with open("full.log","a") as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
               eval("s."+os.environ["CALL"])
               shutil.copytree("store-assets/screenshots/ci","shots",dirs_exist_ok=True)
+              if os.environ["CALL"].startswith("android_capture"):
+                  from PIL import Image
+                  for f in pathlib.Path("shots").rglob("*.png"):
+                      im=Image.open(f); im.crop((0,0,im.width,im.height-128)).save(f)  # the 64dp taskbar at 320dpi
           PY
       - name: Start an emulator with the Android SDK tools and take the screenshot
         run: |
