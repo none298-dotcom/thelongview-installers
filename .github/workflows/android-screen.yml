@@ -43,13 +43,19 @@ jobs:
               s.android_wait_for_app(); time.sleep(15)
               s.adb_screencap(pathlib.Path("shots/today-de.png"),"Today")
           PY
-      - uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
-        with:
-          api-level: 34
-          arch: x86_64
-          profile: pixel
-          disable-animations: true
-          script: python3 shot.py
+      - name: Start an emulator with the Android SDK tools and take the screenshot
+        run: |
+          set -e
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          img="system-images;android-34;default;x86_64"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "emulator" "platform-tools" "$img" > /dev/null
+          echo no | avdmanager create avd -n shot -k "$img" -d pixel --force > /dev/null
+          nohup emulator -avd shot -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 600 adb wait-for-device
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
+          sleep 20
+          python3 shot.py
       # This repo is public: the full log is locked to the owner's key and only counts are printed.
       - name: Seal the full log
         if: always()
