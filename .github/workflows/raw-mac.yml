@@ -22,7 +22,7 @@ jobs:
           L: ${{ inputs.langs }}
           TLV_XCODE_ARGS: "CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS="
         run: |
-          { python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow numpy pyobjc-framework-Quartz && /tmp/v/bin/python tools/store-shots/apple.py mac --lang "$L"; } > full.log 2>&1
+          { python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow numpy pyobjc-framework-Quartz && echo aW1wb3J0IFF1YXJ0eiBhcyBRCmQgPSBRLkNHTWFpbkRpc3BsYXlJRCgpCm1vZGVzID0gUS5DR0Rpc3BsYXlDb3B5QWxsRGlzcGxheU1vZGVzKGQsIHtRLmtDR0Rpc3BsYXlTaG93RHVwbGljYXRlTG93UmVzb2x1dGlvbk1vZGVzOiBUcnVlfSkKZGVmIGtleShtKTogcmV0dXJuIChRLkNHRGlzcGxheU1vZGVHZXRQaXhlbFdpZHRoKG0pLCBRLkNHRGlzcGxheU1vZGVHZXRXaWR0aChtKSwgUS5DR0Rpc3BsYXlNb2RlR2V0SGVpZ2h0KG0pKQpmb3IgbSBpbiBtb2RlczogcHJpbnQoIm1vZGUgcHgiLCBRLkNHRGlzcGxheU1vZGVHZXRQaXhlbFdpZHRoKG0pLCAicHQiLCBRLkNHRGlzcGxheU1vZGVHZXRXaWR0aChtKSwgUS5DR0Rpc3BsYXlNb2RlR2V0SGVpZ2h0KG0pKQpvayA9IFttIGZvciBtIGluIG1vZGVzIGlmIFEuQ0dEaXNwbGF5TW9kZUdldFdpZHRoKG0pID49IDEyODAgYW5kIFEuQ0dEaXNwbGF5TW9kZUdldEhlaWdodChtKSA+PSA5MDBdCmlmIG9rOgogICAgcHJpbnQoInNldCIsIFEuQ0dEaXNwbGF5U2V0RGlzcGxheU1vZGUoZCwgbWF4KG9rLCBrZXk9a2V5KSwgTm9uZSksIGtleShtYXgob2ssIGtleT1rZXkpKSkKICAgIGNmZyA9IFEuQ0dCZWdpbkRpc3BsYXlDb25maWd1cmF0aW9uKE5vbmUpWzFdCiAgICBRLkNHQ29uZmlndXJlRGlzcGxheVdpdGhEaXNwbGF5TW9kZShjZmcsIGQsIG1heChvaywga2V5PWtleSksIE5vbmUpCiAgICBwcmludCgia2VlcCIsIFEuQ0dDb21wbGV0ZURpc3BsYXlDb25maWd1cmF0aW9uKGNmZywgUS5rQ0dDb25maWd1cmVQZXJtYW5lbnRseSkpCg== | base64 -d > res.py && /tmp/v/bin/python res.py && /tmp/v/bin/python tools/store-shots/apple.py mac --lang "$L"; } > full.log 2>&1
       - name: Lock the outputs
         if: always()
         run: |
