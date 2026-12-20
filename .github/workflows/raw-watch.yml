@@ -1,0 +1,56 @@
+name: raw-watch
+# Mac captures, every language, on the build machine's own screen. Outputs are locked; nothing is published.
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref: { default: main }
+      langs: { description: "comma separated", default: 'de' }
+permissions: { contents: read }
+jobs:
+  shots:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: none298-dotcom/thelongview-app
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+      - name: Capture the watch screens
+        env:
+          L: ${{ inputs.langs }}
+          TLV_XCODE_ARGS: "CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS="
+        run: |
+          echo aW1wb3J0IGltcG9ydGxpYi51dGlsLCBzdWJwcm9jZXNzLCBzeXMKc3AgPSBpbXBvcnRsaWIudXRpbC5zcGVjX2Zyb21fZmlsZV9sb2NhdGlvbigiYSIsICJ0b29scy9zdG9yZS1zaG90cy9hcHBsZS5weSIpOyBhID0gaW1wb3J0bGliLnV0aWwubW9kdWxlX2Zyb21fc3BlYyhzcCk7IHNwLmxvYWRlci5leGVjX21vZHVsZShhKQpkZWYgbWFrZShtb2RlbCk6CiAgICByZXR1cm4gc3VicHJvY2Vzcy5jaGVja19vdXRwdXQoWyJ4Y3J1biIsICJzaW1jdGwiLCAiY3JlYXRlIiwgInRsdi0iICsgbW9kZWxbLTY6LTFdLCBtb2RlbF0sIHRleHQ9VHJ1ZSkuc3RyaXAoKQphLldBVENIRVMgPSBbKG0sIGYsIG1ha2UobSkpIGZvciBtLCBmLCBfIGluIGEuV0FUQ0hFU10KTCA9IHN5cy5hcmd2WzFdCmEud2F0Y2hfY2FwdHVyZShzb3J0ZWQoYS5zaG90cy5MT0NBTEVTKSBpZiBMID09ICJhbGwiIGVsc2UgTC5zcGxpdCgiLCIpKQppbXBvcnQgc2h1dGlsLCBwYXRobGliCmZvciBsYW5nIGluIChzb3J0ZWQoYS5zaG90cy5MT0NBTEVTKSBpZiBMID09ICJhbGwiIGVsc2UgTC5zcGxpdCgiLCIpKToKICAgIGEuc2hvdHMuTEFORyA9IGxhbmcKICAgIGZvciBfLCBmb2xkZXIsIF91IGluIGEuV0FUQ0hFUzoKICAgICAgICBzaHV0aWwuY29weXRyZWUoYS5zaG90cy5vdXRfZGlyKGZvbGRlciksIGYic2hvdHMve2xhbmd9L3tmb2xkZXJ9IiwgZGlyc19leGlzdF9vaz1UcnVlKQo= | base64 -d > watch.py
+          { python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow numpy && /tmp/v/bin/python watch.py "$L"; } > full.log 2>&1
+      - name: Lock the outputs
+        if: always()
+        run: |
+          mkdir -p sealed out
+          cp full.log out/ 2>/dev/null || true
+          cp -R store-assets/screenshots out/ 2>/dev/null || true
+          tar -cf out.tar out
+          cat > owner.pem <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtLeg6x+rLFlMX1YZ1eAJ
+          LsRTZftv22349v4fa/Y2kzQGj6SKtxEYp33NYO+P5qC/zjCPikbMqPyMXwEAke/W
+          1y3vHUPs1isKeLU9fG9d84X+Mbks2hcbjIaW8ylvjQvnLSSK86G+psF6MHXpx89g
+          P8R3s8sovhIHyN2SjPo6TQjuuGBf3TrGy8BaNdpSvKVt4s/h4zFMr67u2zhqRGrU
+          7CHseRIhRRXiwtGAT4divcwfvHQAd8dNuPV+Sw5iEfS+wP0DOp7A2x0OiBitmB56
+          ah4ZLj+6zjicIfe6bj3xQUO3/0BaXfqvF81UpR06oF5dgLmRv0BSOnVaa7FDwhaH
+          VV9fwR37oi+nvppude0Va3m98irzhl7hcyRYEom/ORMZotSCpRvC6V40/xNa+p1Z
+          d7scv4BowRMXAjV62N9XbhP2ANygIdiQFGfpnYRE4dGfFMZwzQokes3wiWfbwelr
+          qnIfhB3kO1G3ocGpumq2GJAatk0iJMLKCie2CtD8WF+tAgMBAAE=
+          -----END PUBLIC KEY-----
+          PEM
+          openssl rand -hex 32 > session.txt
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass file:session.txt -in out.tar -out sealed/out.enc
+          openssl pkeyutl -encrypt -pubin -inkey owner.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in session.txt -out sealed/session.enc
+          rm session.txt out.tar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: watch-shots
+          path: sealed
+          retention-days: 3
