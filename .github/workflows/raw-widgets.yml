@@ -1,0 +1,91 @@
+name: raw-widgets
+# Store screens on phone and tablet emulators, many languages per job. Screenshot and log are locked; nothing is published.
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        default: main
+      lang:
+        default: all
+permissions:
+  contents: read
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: none298-dotcom/thelongview-app
+          ref: ${{ inputs.source_ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build the debug app
+        working-directory: android
+        run: ./gradlew :app:assembleDebug > ../full.log 2>&1
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start an emulator and capture the real widgets per language
+        run: |
+          set -e
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          img="system-images;android-36;google_apis;x86_64"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "emulator" "platform-tools" "$img" > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME" shots
+          echo no | avdmanager create avd -n tlv_pixel -k "$img" -d pixel_9 --force > /dev/null
+          nohup emulator -avd tlv_pixel -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 600 adb wait-for-device
+          timeout 900 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
+          sleep 30
+          sudo mkdir -p /System/Library/Fonts/Supplemental
+          sudo cp /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf /System/Library/Fonts/Supplemental/Arial.ttf
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow
+          if [ "$TLV_LANG" = all ]; then TLV_LANG=$(/tmp/v/bin/python -c "import importlib.util as u;s=u.spec_from_file_location('s','tools/store-screenshots.py');m=u.module_from_spec(s);s.loader.exec_module(m);print(','.join(sorted(m.LOCALES)))"); fi
+          bad=0
+          for l in ${TLV_LANG//,/ }; do
+            mkdir -p store-assets/screenshots/android-phone
+            if timeout 420 /tmp/v/bin/python tools/store-shots/android_widgets.py --lang $l >> full.log 2>&1; then
+              f=store-assets/screenshots/$l/android-phone/02-widgets.png; [ $l = en ] && f=store-assets/screenshots/android-phone/02-widgets.png
+              mkdir -p shots/$l; cp $f shots/$l/; echo "ok $l"
+            else echo "FAIL $l"; bad=$((bad+1)); fi
+          done
+          [ $bad = 0 ]
+        env:
+          TLV_LANG: ${{ inputs.lang }}
+      # This repo is public: the full log is locked to the owner's key and only counts are printed.
+      - name: Seal the full log
+        if: always()
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/owner.pem" <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtLeg6x+rLFlMX1YZ1eAJ
+          LsRTZftv22349v4fa/Y2kzQGj6SKtxEYp33NYO+P5qC/zjCPikbMqPyMXwEAke/W
+          1y3vHUPs1isKeLU9fG9d84X+Mbks2hcbjIaW8ylvjQvnLSSK86G+psF6MHXpx89g
+          P8R3s8sovhIHyN2SjPo6TQjuuGBf3TrGy8BaNdpSvKVt4s/h4zFMr67u2zhqRGrU
+          7CHseRIhRRXiwtGAT4divcwfvHQAd8dNuPV+Sw5iEfS+wP0DOp7A2x0OiBitmB56
+          ah4ZLj+6zjicIfe6bj3xQUO3/0BaXfqvF81UpR06oF5dgLmRv0BSOnVaa7FDwhaH
+          VV9fwR37oi+nvppude0Va3m98irzhl7hcyRYEom/ORMZotSCpRvC6V40/xNa+p1Z
+          d7scv4BowRMXAjV62N9XbhP2ANygIdiQFGfpnYRE4dGfFMZwzQokes3wiWfbwelr
+          qnIfhB3kO1G3ocGpumq2GJAatk0iJMLKCie2CtD8WF+tAgMBAAE=
+          -----END PUBLIC KEY-----
+          PEM
+          mkdir -p sealed shots
+          cp full.log shots/ 2>/dev/null || true
+          tar -cf out.tar shots
+          key="$(openssl rand -hex 32)"
+          KEY="$key" openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -pass env:KEY -in out.tar -out sealed/log.bin
+          printf %s "$key" | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/owner.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -out sealed/log.key
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: android-widgets
+          path: sealed/
+          retention-days: 3
