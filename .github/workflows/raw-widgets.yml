@@ -52,7 +52,7 @@ jobs:
           mkdir -p "$HOME/Library/Android" && ln -sfn "$ANDROID_HOME" "$HOME/Library/Android/sdk"
           bad=0
           for l in ${TLV_LANG//,/ }; do
-            mkdir -p store-assets/screenshots/android-phone
+            mkdir -p store-assets/screenshots/android-phone store-assets/screenshots/$l/android-phone
             if timeout 420 /tmp/v/bin/python tools/store-shots/android_widgets.py --lang $l >> full.log 2>&1; then
               f=store-assets/screenshots/$l/android-phone/02-widgets.png; [ $l = en ] && f=store-assets/screenshots/android-phone/02-widgets.png
               mkdir -p shots/$l; cp $f shots/$l/; echo "ok $l"
