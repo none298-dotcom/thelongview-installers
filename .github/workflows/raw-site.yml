@@ -1,0 +1,56 @@
+name: raw-site
+# Mac captures, every language, on the build machine's own screen. Outputs are locked; nothing is published.
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref: { default: main }
+      langs: { description: "comma separated", default: 'de' }
+permissions: { contents: read }
+jobs:
+  shots:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: none298-dotcom/thelongview-app
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+      - name: Capture the website screens
+        env:
+          L: ${{ inputs.langs }}
+          TLV_XCODE_ARGS: "CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS="
+        run: |
+          echo aW1wb3J0IGltcG9ydGxpYi51dGlsLCBqc29uLCBwYXRobGliLCBzeXMsIHRpbWUKZGVmIGxvYWQobiwgcCk6CiAgICBzcCA9IGltcG9ydGxpYi51dGlsLnNwZWNfZnJvbV9maWxlX2xvY2F0aW9uKG4sIHApOyBtID0gaW1wb3J0bGliLnV0aWwubW9kdWxlX2Zyb21fc3BlYyhzcCk7IHNwLmxvYWRlci5leGVjX21vZHVsZShtKTsgcmV0dXJuIG0KYSA9IGxvYWQoImEiLCAidG9vbHMvc3RvcmUtc2hvdHMvYXBwbGUucHkiKTsgcyA9IGEuc2hvdHMKTCA9IHN5cy5hcmd2WzFdOyBsYW5ncyA9IHNvcnRlZChzLkxPQ0FMRVMpIGlmIEwgPT0gImFsbCIgZWxzZSBMLnNwbGl0KCIsIikKa2luZCwgZm9sZGVyLCBuYW1lID0gYS5ERVZJQ0VTWyJpcGhvbmUiXSBpZiAiaXBob25lIiBpbiBhLkRFVklDRVMgZWxzZSBsaXN0KGEuREVWSUNFUy52YWx1ZXMoKSlbMF0KdWRpZCA9IHMuYm9vdChraW5kLCBuYW1lKTsgYXBwID0gcy5idWlsZCh1ZGlkKTsgQiA9IHMuQlVORExFX0lECmRlZiBzaW0oKngsIGNoZWNrPUZhbHNlKTogcmV0dXJuIHMucnVuKCJ4Y3J1biIsICJzaW1jdGwiLCAqeCwgY2hlY2s9Y2hlY2spCmZvciBsYW5nIGluIGxhbmdzOgogICAgcy5MQU5HID0gbGFuZwogICAgb3V0ID0gcGF0aGxpYi5QYXRoKCJzaG90cyIpIC8gbGFuZzsgb3V0Lm1rZGlyKHBhcmVudHM9VHJ1ZSwgZXhpc3Rfb2s9VHJ1ZSkKICAgIHMuc3lzdGVtX2xhbmd1YWdlKHVkaWQpOyBzaW0oInVuaW5zdGFsbCIsIHVkaWQsIEIpOyBzaW0oImluc3RhbGwiLCB1ZGlkLCBzdHIoYXBwKSwgY2hlY2s9VHJ1ZSk7IHMuc2VlZCh1ZGlkKQogICAgc2ltKCJzdGF0dXNfYmFyIiwgdWRpZCwgIm92ZXJyaWRlIiwgIi0tdGltZSIsICI5OjQxIiwgIi0tYmF0dGVyeVN0YXRlIiwgImNoYXJnZWQiLCAiLS1iYXR0ZXJ5TGV2ZWwiLCAiMTAwIiwgIi0tY2VsbHVsYXJCYXJzIiwgIjQiLCAiLS13aWZpQmFycyIsICIzIikKICAgIHN1cHBvcnQgPSBwYXRobGliLlBhdGgoc2ltKCJnZXRfYXBwX2NvbnRhaW5lciIsIHVkaWQsIEIsICJkYXRhIiwgY2hlY2s9VHJ1ZSkuc3RyaXAoKSkgLyAiTGlicmFyeS9BcHBsaWNhdGlvbiBTdXBwb3J0L1RoZUxvbmdWaWV3IgogICAgZGVmIHNob3QoZmlsZSwgKmFyZ3MpOgogICAgICAgIHNpbSgidGVybWluYXRlIiwgdWRpZCwgQik7IHNpbSgibGF1bmNoIiwgdWRpZCwgQiwgKmFyZ3MsICpzLmlvc19sYW5nX2FyZ3MoKSwgY2hlY2s9VHJ1ZSkKICAgICAgICBsYXN0ID0gTm9uZQogICAgICAgIHRpbWUuc2xlZXAoNSkKICAgICAgICBmb3IgXyBpbiByYW5nZSg0MCk6CiAgICAgICAgICAgIG5vdyA9IGEuZnJhbWUodWRpZCwgb3V0IC8gZmlsZSkKICAgICAgICAgICAgaWYgbm93ID09IGxhc3Q6IGJyZWFrCiAgICAgICAgICAgIGxhc3QgPSBub3c7IHRpbWUuc2xlZXAoMSkKICAgIHNob3QoInN5bmMucG5nIiwgIi1UTFZJbml0aWFsU2VjdGlvbiIsICJzZXR0aW5ncyIsICItVExWU2Nyb2xsVG8iLCAic3luYyIpCiAgICAoc3VwcG9ydCAvICJzdGF0ZS5qc29uIikud3JpdGVfdGV4dChqc29uLmR1bXBzKHMuZ3JhZHVhdGVkX3N0YXRlKCkpKQogICAgc2ltKCJzcGF3biIsIHVkaWQsICJkZWZhdWx0cyIsICJ3cml0ZSIsIEIsICJncmFkdWF0aW9uLmhhc0dyYWR1YXRlZCIsICItYm9vbCIsICJZRVMiKQogICAgc2ltKCJzcGF3biIsIHVkaWQsICJkZWZhdWx0cyIsICJ3cml0ZSIsIEIsICJncmFkdWF0aW9uLmhhc1NlZW5Bbm5vdW5jZW1lbnQiLCAiLWJvb2wiLCAiTk8iKQogICAgc2hvdCgiZ3JhZHVhdGlvbi5wbmciKQogICAgcHJpbnQoIm9rIiwgbGFuZywgZmx1c2g9VHJ1ZSkK | base64 -d > site.py
+          { python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow numpy && /tmp/v/bin/python site.py "$L"; } > full.log 2>&1
+      - name: Lock the outputs
+        if: always()
+        run: |
+          mkdir -p sealed out
+          cp full.log out/ 2>/dev/null || true
+          cp -R shots out/ 2>/dev/null || true
+          tar -cf out.tar out
+          cat > owner.pem <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtLeg6x+rLFlMX1YZ1eAJ
+          LsRTZftv22349v4fa/Y2kzQGj6SKtxEYp33NYO+P5qC/zjCPikbMqPyMXwEAke/W
+          1y3vHUPs1isKeLU9fG9d84X+Mbks2hcbjIaW8ylvjQvnLSSK86G+psF6MHXpx89g
+          P8R3s8sovhIHyN2SjPo6TQjuuGBf3TrGy8BaNdpSvKVt4s/h4zFMr67u2zhqRGrU
+          7CHseRIhRRXiwtGAT4divcwfvHQAd8dNuPV+Sw5iEfS+wP0DOp7A2x0OiBitmB56
+          ah4ZLj+6zjicIfe6bj3xQUO3/0BaXfqvF81UpR06oF5dgLmRv0BSOnVaa7FDwhaH
+          VV9fwR37oi+nvppude0Va3m98irzhl7hcyRYEom/ORMZotSCpRvC6V40/xNa+p1Z
+          d7scv4BowRMXAjV62N9XbhP2ANygIdiQFGfpnYRE4dGfFMZwzQokes3wiWfbwelr
+          qnIfhB3kO1G3ocGpumq2GJAatk0iJMLKCie2CtD8WF+tAgMBAAE=
+          -----END PUBLIC KEY-----
+          PEM
+          openssl rand -hex 32 > session.txt
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass file:session.txt -in out.tar -out sealed/out.enc
+          openssl pkeyutl -encrypt -pubin -inkey owner.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in session.txt -out sealed/session.enc
+          rm session.txt out.tar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: site-shots
+          path: sealed
+          retention-days: 3
