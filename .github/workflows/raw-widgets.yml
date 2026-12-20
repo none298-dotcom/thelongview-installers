@@ -57,7 +57,7 @@ jobs:
               f=store-assets/screenshots/$l/android-phone/02-widgets.png; [ $l = en ] && f=store-assets/screenshots/android-phone/02-widgets.png
               mkdir -p shots/$l; cp $f shots/$l/; echo "ok $l"
             else echo "FAIL $l"; bad=$((bad+1))
-              { adb root; adb wait-for-device; d=/data/data/com.google.android.apps.nexuslauncher/databases; adb shell ls $d; for f in $(adb shell ls $d | tr -d '\r' | grep 'db$'); do echo "== $f"; adb shell "sqlite3 $d/$f 'select _id,container,screen,cellX,cellY,spanX,spanY,itemType,appWidgetProvider from favorites'"; done; } >> full.log 2>&1
+              { adb root; adb wait-for-device; d=/data/data/com.google.android.apps.nexuslauncher/databases; for f in launcher_4_by_5.db launcher_4_by_6.db; do echo "== $f"; adb shell "sqlite3 $d/$f 'select _id,container,screen,cellX,cellY,spanX,spanY,itemType,appWidgetProvider from favorites'" || true; done; } >> full.log 2>&1 || true
               adb exec-out screencap -p > shots/$l-fail.png || true
             fi
           done
