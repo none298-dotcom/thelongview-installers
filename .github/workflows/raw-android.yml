@@ -1,0 +1,115 @@
+name: raw-android
+# Store screens on phone and tablet emulators, many languages per job. Screenshot and log are locked; nothing is published.
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        default: main
+      lang:
+        default: de
+permissions:
+  contents: read
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { form: phone, img: "system-images;android-34;default;x86_64", device: pixel_7, size: "" }
+          - { form: tablet10, img: "system-images;android-34;default;x86_64", device: pixel_c, size: 1600x2560 }
+          - { form: tablet7, img: "system-images;android-34;default;x86_64", device: pixel_c, size: 1200x1920 }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: none298-dotcom/thelongview-app
+          ref: ${{ inputs.source_ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build the debug app
+        working-directory: android
+        run: ./gradlew :app:assembleDebug > ../full.log 2>&1
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Write the screen script
+        run: |
+          cat > shot.py <<'PY'
+          import importlib.util,os,pathlib,shutil,contextlib,traceback
+          def load(n,p):
+              sp=importlib.util.spec_from_file_location(n,p); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m); return m
+          a=load("a","tools/store-shots/android.py"); s=a.shots
+          form={"phone":"phone","tablet10":"tab10","tablet7":"tab7"}[os.environ["FORM"]]
+          langs=sorted(s.LOCALES) if os.environ["TLV_LANG"]=="all" else os.environ["TLV_LANG"].split(",")
+          pathlib.Path("shots").mkdir(exist_ok=True)
+          bad=0
+          for lang in langs:
+              try:
+                  with open("full.log","a") as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+                      s.LANG=lang
+                      a.capture(form,lang)
+                      shutil.copytree(s.out_dir(a.DEVICES[form][1]),"shots/"+lang,dirs_exist_ok=True)
+                  print("ok",lang,flush=True)
+              except (Exception,SystemExit):
+                  bad+=1; print("FAIL",lang,flush=True)
+                  open("full.log","a").write(traceback.format_exc())
+          raise SystemExit(1 if bad else 0)
+          PY
+      - name: Start an emulator with the Android SDK tools and take the screenshot
+        run: |
+          set -e
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          img="${{ matrix.img }}"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "emulator" "platform-tools" "$img" > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n shot -k "$img" -d ${{ matrix.device }} --force > /dev/null
+          nohup emulator -avd shot -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          sleep 30
+          kill -0 $! || { cat emulator.log >> full.log; echo "emulator exited early"; exit 1; }
+          trap 'cat emulator.log >> full.log' EXIT
+          timeout 600 adb wait-for-device
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
+          sleep 20
+          if [ -n "${{ matrix.size }}" ]; then adb shell wm size ${{ matrix.size }}; adb shell wm density 320; sleep 10; fi
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow
+          /tmp/v/bin/python shot.py
+        env:
+          FORM: ${{ matrix.form }}
+          TLV_LANG: ${{ inputs.lang }}
+      # This repo is public: the full log is locked to the owner's key and only counts are printed.
+      - name: Seal the full log
+        if: always()
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/owner.pem" <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtLeg6x+rLFlMX1YZ1eAJ
+          LsRTZftv22349v4fa/Y2kzQGj6SKtxEYp33NYO+P5qC/zjCPikbMqPyMXwEAke/W
+          1y3vHUPs1isKeLU9fG9d84X+Mbks2hcbjIaW8ylvjQvnLSSK86G+psF6MHXpx89g
+          P8R3s8sovhIHyN2SjPo6TQjuuGBf3TrGy8BaNdpSvKVt4s/h4zFMr67u2zhqRGrU
+          7CHseRIhRRXiwtGAT4divcwfvHQAd8dNuPV+Sw5iEfS+wP0DOp7A2x0OiBitmB56
+          ah4ZLj+6zjicIfe6bj3xQUO3/0BaXfqvF81UpR06oF5dgLmRv0BSOnVaa7FDwhaH
+          VV9fwR37oi+nvppude0Va3m98irzhl7hcyRYEom/ORMZotSCpRvC6V40/xNa+p1Z
+          d7scv4BowRMXAjV62N9XbhP2ANygIdiQFGfpnYRE4dGfFMZwzQokes3wiWfbwelr
+          qnIfhB3kO1G3ocGpumq2GJAatk0iJMLKCie2CtD8WF+tAgMBAAE=
+          -----END PUBLIC KEY-----
+          PEM
+          mkdir -p sealed shots
+          cp full.log shots/ 2>/dev/null || true
+          tar -cf out.tar shots
+          key="$(openssl rand -hex 32)"
+          KEY="$key" openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -pass env:KEY -in out.tar -out sealed/log.bin
+          printf %s "$key" | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/owner.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -out sealed/log.key
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: android-${{ matrix.form }}
+          path: sealed/
+          retention-days: 3
