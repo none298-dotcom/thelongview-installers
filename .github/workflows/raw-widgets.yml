@@ -49,13 +49,17 @@ jobs:
           sudo cp /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf /System/Library/Fonts/Supplemental/Arial.ttf
           python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow
           if [ "$TLV_LANG" = all ]; then TLV_LANG=$(/tmp/v/bin/python -c "import importlib.util as u;s=u.spec_from_file_location('s','tools/store-screenshots.py');m=u.module_from_spec(s);s.loader.exec_module(m);print(','.join(sorted(m.LOCALES)))"); fi
+          mkdir -p "$HOME/Library/Android" && ln -sfn "$ANDROID_HOME" "$HOME/Library/Android/sdk"
           bad=0
           for l in ${TLV_LANG//,/ }; do
             mkdir -p store-assets/screenshots/android-phone
             if timeout 420 /tmp/v/bin/python tools/store-shots/android_widgets.py --lang $l >> full.log 2>&1; then
               f=store-assets/screenshots/$l/android-phone/02-widgets.png; [ $l = en ] && f=store-assets/screenshots/android-phone/02-widgets.png
               mkdir -p shots/$l; cp $f shots/$l/; echo "ok $l"
-            else echo "FAIL $l"; bad=$((bad+1)); fi
+            else echo "FAIL $l"; bad=$((bad+1))
+              { adb root; adb wait-for-device; d=/data/data/com.google.android.apps.nexuslauncher/databases; adb shell ls $d; for f in $(adb shell ls $d | tr -d '\r' | grep 'db$'); do echo "== $f"; adb shell "sqlite3 $d/$f 'select _id,container,screen,cellX,cellY,spanX,spanY,itemType,appWidgetProvider from favorites'"; done; } >> full.log 2>&1
+              adb exec-out screencap -p > shots/$l-fail.png || true
+            fi
           done
           [ $bad = 0 ]
         env:
