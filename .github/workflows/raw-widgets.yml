@@ -39,7 +39,8 @@ jobs:
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager "emulator" "platform-tools" "$img" > /dev/null
           export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME" shots
-          echo no | avdmanager create avd -n tlv_pixel -k "$img" -d pixel_9 --force > /dev/null
+          echo no | avdmanager create avd -n tlv_pixel -k "$img" -d pixel_7 --force > /dev/null
+          printf "hw.lcd.height=2424\n" >> "$ANDROID_AVD_HOME/tlv_pixel.avd/config.ini"
           nohup emulator -avd tlv_pixel -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           timeout 600 adb wait-for-device
           timeout 900 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
