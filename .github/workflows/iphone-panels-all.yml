@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_ref: { default: pq-ci }
+      langs: { description: "JSON list of comma separated groups", default: '["de"]' }
 permissions: { contents: read }
 jobs:
   panels:
@@ -11,11 +12,11 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        lang: ["en", "ar", "cs", "el", "es", "es-MX", "fr", "he", "hi", "id", "it", "ja", "ko", "nl", "pl", "pt-BR", "ru", "sv", "th", "tr", "uk", "vi", "zh-Hans", "zh-Hant"]
+        lang: ${{ fromJSON(inputs.langs) }}
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 180
     env:
-      PQ_LANG: ${{ matrix.lang }}
+      L: ${{ matrix.lang }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -33,18 +34,22 @@ jobs:
       - name: Build the app and the panels
         run: |
           {
-            python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow numpy playwright && /tmp/v/bin/playwright install chromium &&
-            xcodebuild -project ios/TheLongView.xcodeproj -scheme TheLongView -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd build &&
-            /tmp/v/bin/python store-assets/project-q/ci_capture.py /tmp/dd/Build/Products/Debug-iphonesimulator/TheLongView.app &&
-            /tmp/v/bin/python store-assets/project-q/compose31.py &&
-            /tmp/v/bin/python store-assets/project-q/compose32.py
+            python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow numpy &&
+            xcodebuild -project ios/TheLongView.xcodeproj -scheme TheLongView -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd build || exit 1
+            fail=0
+            for l in ${L//,/ }; do
+              d=store-assets/project-q/captures/v4/iphone-all/$l; [ $l = en ] && d=store-assets/project-q/captures/v4/iphone29
+              rm -rf "$d"
+              PQ_LANG=$l PQ_OUT=$d /tmp/v/bin/python store-assets/project-q/ci_capture.py /tmp/dd/Build/Products/Debug-iphonesimulator/TheLongView.app && mkdir -p done/$l && cp -R "$d" done/$l/ || fail=1
+            done
+            exit $fail
           } > full.log 2>&1
       - name: Lock the outputs
         if: always()
         run: |
           mkdir -p sealed out
           cp full.log out/ 2>/dev/null || true
-          cp -R store-assets/project-q/filled-v23 store-assets/project-q/captures out/ 2>/dev/null || true
+          cp -R done out/ 2>/dev/null || true
           tar -cf out.tar out
           cat > owner.pem <<'PEM'
           -----BEGIN PUBLIC KEY-----
