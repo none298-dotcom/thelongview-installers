@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_ref: { default: pq-ci }
+      only: { description: "widgets or empty", default: '' }
       langs: { description: "JSON list of comma separated groups", default: '["de"]' }
 permissions: { contents: read }
 jobs:
@@ -17,6 +18,7 @@ jobs:
     timeout-minutes: 180
     env:
       L: ${{ matrix.lang }}
+      PQ_ONLY: ${{ inputs.only }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
