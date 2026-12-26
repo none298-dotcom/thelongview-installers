@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        lang: ["ar", "cs", "el", "es", "es-MX", "fr", "he", "hi", "id", "it", "ja", "ko", "nl", "pl", "pt-BR", "ru", "sv", "th", "tr", "uk", "vi", "zh-Hans", "zh-Hant"]
+        lang: ["en", "ar", "cs", "el", "es", "es-MX", "fr", "he", "hi", "id", "it", "ja", "ko", "nl", "pl", "pt-BR", "ru", "sv", "th", "tr", "uk", "vi", "zh-Hans", "zh-Hant"]
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -28,6 +28,7 @@ jobs:
           sudo systemsetup -setusingnetworktime off || true
           sudo systemsetup -settimezone Asia/Bangkok || true
           sudo date 122511422026
+          echo TLV_FREEZE=1 >> "$GITHUB_ENV"
           date
       - name: Build the app and the panels
         run: |

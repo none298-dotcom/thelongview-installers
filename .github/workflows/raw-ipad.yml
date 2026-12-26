@@ -27,6 +27,7 @@ jobs:
           sudo systemsetup -setusingnetworktime off || true
           sudo systemsetup -settimezone Asia/Bangkok || true
           sudo date 122511422026
+          echo TLV_FREEZE=1 >> "$GITHUB_ENV"
           date
       - name: Capture the iPad screens
         env: { L: "${{ matrix.lang }}" }
