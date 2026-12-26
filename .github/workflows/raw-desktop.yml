@@ -34,6 +34,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-ui-core fonts-noto-color-emoji
           fc-cache -f
+      - name: Freeze the clock at the store shots moment
+        run: |
+          sudo timedatectl set-ntp false || true
+          sudo timedatectl set-timezone Asia/Bangkok
+          echo TLV_FREEZE=1 >> "$GITHUB_ENV"
       - name: Capture the desktop frames
         env:
           L: ${{ matrix.langs }}
