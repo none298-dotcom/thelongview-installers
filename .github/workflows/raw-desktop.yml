@@ -46,7 +46,7 @@ jobs:
           python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pillow numpy
           bad=0
           ( while true; do sudo date 122511422026 >/dev/null; sleep 30; done ) &  # hold the store moment while each language renders
-          for lang in ${L//,/ }; do
+          for lang in ${L//,/ } ${L%%,*}; do  # the first one again, once the build is warm
             /tmp/v/bin/python tools/store-shots/desktop.py --lang "$lang" >> full.log 2>&1 && echo "ok $lang" || { echo "FAIL $lang"; bad=1; }
           done
           kill %1 || true
