@@ -22,6 +22,12 @@ jobs:
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           ref: ${{ inputs.source_ref }}
           persist-credentials: false
+      - name: Freeze the clock at the store shots moment
+        run: |
+          sudo systemsetup -setusingnetworktime off || true
+          sudo systemsetup -settimezone Asia/Bangkok || true
+          sudo date 122511422026
+          date
       - name: Capture the iPad screens
         env: { L: "${{ matrix.lang }}" }
         run: |
