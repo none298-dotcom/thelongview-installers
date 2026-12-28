@@ -349,7 +349,7 @@ jobs:
       - name: Build the EXE
         working-directory: android
         shell: pwsh
-        run: ./gradlew.bat :desktop:packageExe --no-daemon
+        run: ./gradlew.bat :desktop:packageExe --no-daemon *> "$env:RUNNER_TEMP\gradle-1.log"
 
       # Uninstalling must also unregister the widgets' identity package and the toast's protocol
       # handler, or both outlive the files. jpackage's supported hook for that is an overrides.wxi
@@ -362,7 +362,7 @@ jobs:
       - name: Build the app image the installer is rebuilt from
         working-directory: android
         shell: pwsh
-        run: ./gradlew.bat :desktop:createDistributable --no-daemon
+        run: ./gradlew.bat :desktop:createDistributable --no-daemon *> "$env:RUNNER_TEMP\gradle-2.log"
 
       - name: Rebuild the EXE with the uninstall step
         shell: pwsh
@@ -579,7 +579,7 @@ jobs:
           }
           # NOT piped into Select-String. A pipeline's $LASTEXITCODE is the LAST command's, so
           # filtering the output here would have made this step pass whatever gradle decided.
-          ./gradlew.bat :desktop:test --tests "*WindowsInstallerTest*" --tests "*WindowsUpdateScriptTest*" --no-daemon
+          ./gradlew.bat :desktop:test --tests "*WindowsInstallerTest*" --tests "*WindowsUpdateScriptTest*" --no-daemon *> "$env:RUNNER_TEMP\gradle-3.log"
           if ($LASTEXITCODE -ne 0) { throw "The updater would not accept our own signed installer" }
 
       # ── The app lock's Windows half (D16) ─────────────────────────────────
@@ -614,7 +614,7 @@ jobs:
         run: |
           # Not piped into Select-String: a pipeline's $LASTEXITCODE is the last command's, which
           # would make this pass whatever gradle decided. Same trap as the step above.
-          ./gradlew.bat :desktop:test --tests "*WindowsHelloTest*" --no-daemon -i
+          ./gradlew.bat :desktop:test --tests "*WindowsHelloTest*" --no-daemon -i *> "$env:RUNNER_TEMP\gradle-4.log"
           if ($LASTEXITCODE -ne 0) { throw "The Windows Hello bridge is broken on a real Windows machine" }
 
       - name: Silent install, exactly as a certifier does
@@ -2157,3 +2157,48 @@ jobs:
         with:
           name: windows-verification
           path: artifacts/
+
+      # This repository is public and compiler output quotes private source paths, so every Gradle
+      # run above writes to a file. On failure the files leave the runner sealed to the owner's key.
+      - name: Seal build logs
+        if: failure()
+        shell: pwsh
+        run: |
+          $openssl = Join-Path $env:ProgramFiles 'Git\usr\bin\openssl.exe'
+          $logs = Get-ChildItem "$env:RUNNER_TEMP\gradle-*.log" -ErrorAction SilentlyContinue
+          if (-not $logs) { exit 0 }
+          New-Item -ItemType Directory -Force -Path sealed-logs | Out-Null
+          $zip = Join-Path $env:RUNNER_TEMP 'gradle-logs.zip'
+          Compress-Archive -Path $logs -DestinationPath $zip -Force
+          $pub = Join-Path $env:RUNNER_TEMP 'tlv-log-recipient.pem'
+          @'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyjF6plNY9hL1bmi3IGOR
+          7UxR0ZqRa09OU+ooRr9TrFZwfnc8EYGT/TR2Zir0vLlqDgmdHHuQztX1AxwjsnVa
+          BlVMupKih/AeudhfUbW/EfIfCpouf5BTJpKiiv6p09wGSkxVRwPOOLyLXKGnJYLt
+          fOXlgojoR/vCAExP21EOaYqoN2+dmPOGr3JbN14BPSJXy7Mdlf2MZOcDozWatEzI
+          jc14FAIiMT81TYkaVx5bu8rNw3FfxakklD5ngSTdCMW2WeyIbhZCZ9zJ2Dv+4R0G
+          XKELbIySfTa0geGgXZxmDe5BHdAPot2j9ueYMtjJmarm4/IQXdCxcsRvLbgIzbIo
+          iR75POnXguHIPS59G//AyLHRkzLqpPIue8L3evdotSRVSAcgNEB7s4YqAv054r3K
+          StBRGZYzzcKq46aVZaKufD5PWfKevkkJIZFJznUEvcAsQy74ynxWUwHnNNZXPwKn
+          kaggweaHwvOu3e6pkcmrrlPDj6UdEcsTMr97c0qoHjFLAgMBAAE=
+          -----END PUBLIC KEY-----
+          '@ | Set-Content -Encoding ascii $pub
+          try {
+            $env:TLV_ENVELOPE_KEY = (& $openssl rand -hex 32).Trim()
+            & $openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -pass env:TLV_ENVELOPE_KEY -in $zip -out sealed-logs/gradle-logs.bin
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to seal logs' }
+            [IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'log-key'), $env:TLV_ENVELOPE_KEY)
+            & $openssl pkeyutl -encrypt -pubin -inkey $pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -in (Join-Path $env:RUNNER_TEMP 'log-key') -out sealed-logs/gradle-logs.key
+            if ($LASTEXITCODE -ne 0) { Remove-Item sealed-logs -Recurse -Force; throw 'Failed to protect log key' }
+          } finally {
+            Remove-Item Env:TLV_ENVELOPE_KEY -ErrorAction SilentlyContinue
+            Remove-Item (Join-Path $env:RUNNER_TEMP 'log-key') -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: sealed-build-logs
+          path: sealed-logs/
+          if-no-files-found: ignore
+          retention-days: 3
