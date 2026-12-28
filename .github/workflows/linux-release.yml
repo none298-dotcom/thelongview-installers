@@ -1,6 +1,6 @@
-# The Linux release: AppImage (signed, self-updating), deb, the Flathub archive and the snap.
+# The Linux release: AppImage (signed, self-updating), deb and the Flathub archive. No snap (owner 2026-12-28).
 # Run by hand only, on the owner's approval. Publishes the AppImage, deb, archive and linux.json
-# to the `latest` release and uploads the snap to the Snap Store's stable channel.
+# to the `latest` release.
 name: linux-release
 
 on:
@@ -53,12 +53,6 @@ jobs:
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run "$appdir" out/The-Long-View-x86_64.AppImage
           cp android/desktop/build/compose/binaries/main/deb/*.deb out/the-long-view_amd64.deb
           tar -C "$app" -czf "out/the-long-view-$version-x86_64.tar.gz" .
-          # The snap's inputs
-          mkdir -p snapbuild/snap/gui
-          sed "s/'VERSION'/'$version'/" packaging/snap/snapcraft.yaml > snapbuild/snap/snapcraft.yaml
-          cp -a "$app" snapbuild/the-long-view
-          cp android/desktop/icons/the-long-view.png snapbuild/snap/gui/the-long-view.png
-          sed -e 's|^Exec=.*|Exec=the-long-view|' -e 's|^Icon=.*|Icon=${SNAP}/snap/gui/the-long-view.png|' packaging/flathub/com.thelongviewapp.TheLongView.desktop > snapbuild/snap/gui/the-long-view.desktop
           sha256sum out/*
       - name: Sign the AppImage and write linux.json
         env:
@@ -73,10 +67,6 @@ jobs:
           python3 tools/make-update-feed.py --installer "$v" --platform linux --signature "$sig" --out out/linux.json \
             --url "https://github.com/${{ github.repository }}/releases/download/linux-$VERSION/The-Long-View-$VERSION-x86_64.AppImage"
           cat out/linux.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: snapbuild
-          path: snapbuild
       - name: Publish the files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,30 +81,3 @@ jobs:
             gh release create "linux-$VERSION" -R $R --title "Linux $VERSION" --notes "The Long View $VERSION for Linux." $FILES
           fi
           gh release upload latest -R $R --clobber out/The-Long-View-x86_64.AppImage out/the-long-view_amd64.deb out/the-long-view-$VERSION-x86_64.tar.gz out/linux.json
-
-  snap:
-    needs: release
-    # core22 snaps build on a 22.04 host in destructive mode (no LXD on the runner).
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: snapbuild
-          path: snapbuild
-      - name: Build the snap
-        working-directory: snapbuild
-        run: |
-          sudo snap install snapcraft --classic
-          chmod -R a+rX . ; find the-long-view -path '*/bin/*' -type f -exec chmod +x {} +
-          sudo snapcraft pack --destructive-mode
-          ls -la *.snap
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: snap
-          path: snapbuild/*.snap
-      - name: Upload the snap to the stable channel
-        env:
-          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
-        run: |
-          [ -n "$SNAPCRAFT_STORE_CREDENTIALS" ] || { echo "no Snap Store login yet; the snap is in the run's artifacts"; exit 0; }
-          snapcraft upload --release=stable snapbuild/*.snap
