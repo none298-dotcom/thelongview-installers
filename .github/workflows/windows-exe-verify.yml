@@ -52,7 +52,7 @@ on:
         type: boolean
         default: false
       hold_for_payment:
-        description: "Seconds to wait after the forced browser opens, so the owner can pay the printed checkout URL (0 = off)"
+        description: "Seconds to wait after the forced browser opens (0 = off). The checkout link is not published."
         default: "0"
       # Each mode injects a DIFFERENT known defect, because one defect does not
       # exercise every assertion.
@@ -1420,9 +1420,6 @@ jobs:
           Set-Content -Path artifacts/forced-browser-foreground.txt -Value $owner
           if ($owner -notmatch "msedge|chrome|firefox|iexplore|brave") { Write-Host "::error::the browser did not open in front (foreground: $owner)"; exit 1 }
           if ("${{ inputs.hold_for_payment }}" -ne "0") {
-            $url = (Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe' OR Name='firefox.exe'" | ForEach-Object { $_.CommandLine } | Select-String -Pattern 'https://checkout[^ "]*' | Select-Object -First 1).Matches.Value
-            Write-Host "::notice title=PAY THIS CHECKOUT::$url"
-            Set-Content -Path artifacts/checkout-url.txt -Value $url
             Start-Sleep -Seconds ([int]"${{ inputs.hold_for_payment }}")
             $fg = [W.U]::GetForegroundWindow(); $fgPid = 0; [W.U]::GetWindowThreadProcessId($fg, [ref]$fgPid) | Out-Null
             $after = (Get-Process -Id $fgPid -EA SilentlyContinue).ProcessName

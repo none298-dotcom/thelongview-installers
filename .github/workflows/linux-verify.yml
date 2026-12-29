@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       hold_for_payment:
-        description: "Seconds to wait after the forced browser opens, so the owner can pay the printed checkout URL (0 = off)"
+        description: "Seconds to wait after the forced browser opens (0 = off). The checkout link is not published."
         default: "0"
       auto_press:
         description: "1 = the app presses buy and close itself; 0 = it does not (crash comparison)"
@@ -332,6 +332,8 @@ jobs:
             wmctrl -c Checkout; sleep 3
             echo "agent $n: $(grep -c 'Load failed' artifacts/helper-console-$n.log) load failures"
           done
+          # The repo is public: no live checkout link leaves the run in a log.
+          sed -i 's#https://checkout[^ "]*#[checkout link removed]#g' artifacts/helper-console-*.log
 
       # Every checkout panel on its own, on this real Linux desktop (the app's own debug switch, unset in real runs).
       - name: Photograph each checkout panel
@@ -445,9 +447,6 @@ jobs:
           import -window root artifacts/forced-browser-2-front.png
           echo "$active" | grep -qiE "firefox|chrome|chromium|mozilla" || { echo "::error::the browser did not open in front (front: $active)"; exit 1; }
           if [ "${{ inputs.hold_for_payment }}" != "0" ]; then
-            url=$(pgrep -a firefox | grep -o 'https://checkout[^ "]*' | head -1)
-            echo "::notice title=PAY THIS CHECKOUT::$url"
-            echo "$url" > artifacts/checkout-url.txt
             sleep "${{ inputs.hold_for_payment }}"
             echo "window in front after payment: $(xdotool getactivewindow getwindowname 2>/dev/null || echo none)" | tee artifacts/after-payment-front.txt
             import -window root artifacts/forced-browser-3-after-payment.png
